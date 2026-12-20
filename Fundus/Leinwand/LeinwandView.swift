@@ -17,8 +17,6 @@ enum Ecke: CaseIterable {
         case .untenRechts: return .bottomTrailing
         }
     }
-    var symbol: String { (rechts == unten) ? "arrow.down.right.and.arrow.up.left"
-                                            : "arrow.up.right.and.arrow.down.left" }
 
     /// Neues Rechteck: die gegenüberliegende Ecke bleibt fest.
     func rechteck(start: CGRect, dx: Double, dy: Double,
@@ -40,42 +38,56 @@ enum Ecke: CaseIterable {
     }
 }
 
-/// Vier Eck-Griffe zum Skalieren über alle Ecken. `verh != nil` hält das
-/// Seitenverhältnis (für Karten).
+/// Vier Eck-Griffe zum Skalieren über alle Ecken. `verh != nil` hält das Seitenverhältnis (für Karten).
+/// Kleine Punkte in Flächenfarbe mit Ring in `farbe` (10 pt sichtbar, 22 pt greifbar – gegen den Zoom skaliert, bis 33 % herunter
+/// bleibt das so). Sie sitzen auf der gerundeten Ecke und lassen den Inhalt (Tags, erster Buchstabe) frei; unter 100 % Zoom rücken
+/// sie bis 50 % um 5 pt weiter hinaus, weil der Inhalt der kleiner gezeichneten Karte sonst unter ihnen liegt. `ruhig`: für Bereiche,
+/// die ihre Griffe immer tragen – sie sind abgeblendet, bis man sie überfährt oder zieht.
 struct EckGriffe: View {
     @EnvironmentObject var app: AppModell
-    var farbe: Color
+    var farbe: Color = Design.akzentFuellung
     var verh: Double?
     var minB: Double
     var minH: Double
-    var groesse: CGFloat = 15
-    /// Welche Ecken Griffe bekommen (z. B. bei Mappen ohne oben links, damit das
-    /// Zuklapp-Dreieck frei bleibt).
+    var ruhig = false
+    /// Welche Ecken Griffe bekommen (z. B. bei Mappen ohne oben links, damit der Zuklapp-Pfeil frei bleibt).
     var ecken: [Ecke] = Ecke.allCases
     let rechteck: () -> CGRect
     let beginn: () -> Void
     let aktualisiere: (CGRect) -> Void
     let ende: () -> Void
     @State private var start: CGRect?
+    @State private var ueber: Ecke?
 
     var body: some View {
-        ZStack {
-            ForEach(ecken, id: \.self) { ecke in
-                knopf(ecke)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: ecke.ausrichtung)
+        KameraLeser {
+            ZStack {
+                ForEach(ecken, id: \.self) { ecke in
+                    knopf(ecke)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: ecke.ausrichtung)
+                        .offset(x: (ecke.rechts ? versatz : -versatz) * skala, y: (ecke.unten ? versatz : -versatz) * skala)   // aus der Ecke (Mitte 11) auf die Rundung (Mitte 4)
+                }
             }
         }
     }
 
+    /// Die Griffe messen in Leinwandpunkten (sie liegen im skalierten Container); der Kehrwert des Zooms hält sie auf dem Bildschirm gleich groß.
+    private var skala: CGFloat { CGFloat(min(1 / app.zoom, 3)) }
+    /// Bildschirmpunkte, um die ein Griff aus der Ecke rückt: 7 ab 100 % Zoom, bis 50 % stetig auf 12.
+    private var versatz: CGFloat { 7 + 10 * CGFloat(min(max(1 - app.zoom, 0), 0.5)) }
+
     private func knopf(_ ecke: Ecke) -> some View {
-        RoundedRectangle(cornerRadius: 3)
-            .fill(farbe)
-            .frame(width: groesse, height: groesse)
-            .overlay(Image(systemName: ecke.symbol)
-                .font(.system(size: groesse * 0.5, weight: .bold)).foregroundStyle(.white))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.white.opacity(0.5), lineWidth: 0.5))
-            .padding(3)
+        let aktiv = ueber == ecke || start != nil
+        return Circle()
+            .fill(ruhig ? Design.erhoeht : Design.text.aufFuellung)   // weiß wie üblich: trennt sich von dunklen Flächen, der Ring von hellen
+            .overlay(Circle().strokeBorder(farbe, lineWidth: 1.5 * skala))
+            .frame(width: 10 * skala, height: 10 * skala)
+            .opacity(ruhig && !aktiv ? 0.3 : 1)
+            .padding(6 * skala)
             .contentShape(Rectangle())
+            .onHover { ueber = $0 ? ecke : (ueber == ecke ? nil : ueber) }
+            .hoverAnimation(value: aktiv)
+            .help("Größe ändern").accessibilityLabel("Größe ändern")
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .named(Leinwand.raum))
                     .onChanged { g in
@@ -100,45 +112,56 @@ struct LeinwandView: View {
     @State private var zoomStart: Double?
     @State private var istPan = false
     @State private var markierRahmen: CGRect?   // Markier-Rechteck (Container-Koordinaten)
+    @State private var aktiveVerbindung: Int?   // Verbindung, deren Beschriftung überfahren wird (ihre Linie färbt sich)
 
-    var body: some View {
+    var body: some View { KameraLeser { flaeche } }
+
+    private var flaeche: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                Design.leinwandVerlauf(dunkel: app.istDunkel)
+                Design.leinwand
                     .contentShape(Rectangle())
                     .onTapGesture { app.leereAuswahl() }   // Deselektieren nur im Leeren
-                RasterHintergrund(zoom: app.zoom, schwenk: app.schwenk, dunkel: app.istDunkel)
+                RasterHintergrund(zoom: app.zoom, schwenk: app.schwenk)
                 // Verbindungslinien in Bildschirm-Koordinaten (Vektor, bei jedem
                 // Zoom gestochen scharf – keine Pixelung durch scaleEffect).
-                VerbindungenCanvas()
+                VerbindungenCanvas(hervorgehoben: aktiveVerbindung)
 
+                // Sichtbereichs-Auswahl: nur Objekte nahe am Ausschnitt (und alles Gewählte) bekommen eine Ansicht (Logik/Leinwand/Sichtbereich.swift).
+                let sicht = Sichtbereich.ausschnitt(fenster: geo.size, zoom: app.zoom, schwenk: app.schwenk)
                 ZStack(alignment: .topLeading) {
                     // Übergeordnete Bereiche ganz hinten
-                    ForEach(app.rahmenListe) { r in
-                        RahmenAnsicht(r: r).offset(x: r.x, y: r.y)
+                    ForEach(app.rahmenListe.filter { Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)) }) { r in
+                        RahmenAnsicht(r: r).equatable().offset(x: r.x, y: r.y)
                     }
                     // Ordner hinten
-                    ForEach(app.ordnerListe) { o in
-                        OrdnerAnsicht(o: o).offset(x: o.x, y: o.y)
+                    ForEach(app.ordnerListe.filter {
+                        app.istMarkiert(.ordner($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe))
+                    }) { o in
+                        OrdnerAnsicht(o: o).equatable().offset(x: o.x, y: o.y)
                             .opacity(app.passtO(o) ? 1 : 0.16)
                     }
                     // Karten (in eingeklappten Ordnern verborgen)
-                    ForEach(app.eintraege.filter { !app.istVerborgen($0) }) { e in
-                        KarteAnsicht(e: e)
+                    ForEach(app.eintraege.filter {
+                        !app.istVerborgen($0) && (app.istMarkiert(.karte($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
+                    }) { e in
+                        KarteAnsicht(e: e).equatable()
                             .frame(width: e.breite, height: e.hoehe, alignment: .topLeading)
                             .offset(x: e.x, y: e.y)
                             .opacity(app.passt(e) ? 1 : 0.16)
                     }
                     // Notizen ganz vorne – liegen über den Elementen
                     // (in eingeklappten Ordnern verborgen)
-                    ForEach(app.notizen.filter { !app.istVerborgenN($0) }) { n in
-                        NotizAnsicht(n: n)
+                    ForEach(app.notizen.filter {
+                        !app.istVerborgenN($0) && (app.istMarkiert(.notiz($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
+                    }) { n in
+                        NotizAnsicht(n: n).equatable()
                             .frame(width: n.breite, height: n.hoehe, alignment: .topLeading)
                             .offset(x: n.x, y: n.y)
                             .opacity(app.passtN(n) ? 1 : 0.16)
                     }
-                    // Lösch-Punkte der Verbindungen (ganz vorne, anklickbar)
-                    ForEach(app.verbindungen) { v in VerbindungPunkt(v: v) }
+                    // Beschriftungen und Lösch-Punkte der Verbindungen (ganz vorne, anklickbar)
+                    ForEach(app.verbindungen) { v in VerbindungPunkt(v: v, zoom: app.zoom, hover: aktiveVerbindung == v.id, aktiv: $aktiveVerbindung).equatable() }
                 }
                 .frame(width: 1, height: 1, alignment: .topLeading)
                 // Höhere Rasterauflösung beim Hineinzoomen → Schrift/Icons bleiben
@@ -153,8 +176,8 @@ struct LeinwandView: View {
 
                 // Markier-Rechteck
                 if let r = markierRahmen {
-                    Rectangle().fill(Design.neonCyan.opacity(0.12))
-                        .overlay(Rectangle().strokeBorder(Design.neonCyan, lineWidth: 1))
+                    Rectangle().fill(Design.akzentTint)
+                        .overlay(Rectangle().strokeBorder(Design.akzent, lineWidth: 1))
                         .frame(width: r.width, height: r.height)
                         .position(x: r.midX, y: r.midY)
                         .allowsHitTesting(false)
@@ -218,27 +241,73 @@ struct LeinwandView: View {
     private var zoomGeste: some Gesture {
         MagnificationGesture()
             .onChanged { v in
+                guard app.praesentation == nil else { return }   // Präsentation: Pinch gesperrt (er speicherte die Folienkamera)
                 let z = zoomStart ?? app.zoom
                 if zoomStart == nil { zoomStart = z }
                 app.zoom = min(max(z * v, 0.25), 4)
             }
-            .onEnded { _ in zoomStart = nil; app.sichereKamera() }
+            .onEnded { _ in zoomStart = nil; if app.praesentation == nil { app.sichereKamera() } }
     }
 }
 
 // MARK: - Karte
 
-struct KarteAnsicht: View {
+/// Maße der Schnellleiste einer Karte (reine Rechnung, vom Selbsttest geprüft). Die Leiste bleibt beim Herauszoomen in
+/// Bildschirmgröße (Gegenskala, bis Zoom ⅓) – und nicht breiter als die Karte: Reicht die Breite nicht, fallen zuerst „Im Finder
+/// zeigen“ und „Vorschau“ weg (beides auch im Kontextmenü bzw. auf der Leertaste); erst wenn selbst die kurze Leiste nicht passt,
+/// wird sie kleiner.
+enum Schnellleiste {
+    /// Knopf 24 + Abstand 2 je Knopf, Innenrand 2 × 3 – bei Skala 1.
+    static func breite(knoepfe: Int) -> Double { Double(knoepfe * 26 + 12) }
+    /// Öffnen, Schlagwort, Ziehen – die Knöpfe, die auch auf schmalen Karten bleiben.
+    static let kurz = 3
+    /// Rand zur Karte in Kartenpunkten (View und Rechnung lesen dieselben Zahlen): oben und links 8, rechts 24 – dort bleibt der
+    /// Eck-Griff frei (seine Greiffläche reicht bei Zoom ⅓ höchstens 30 pt hinein, sichtbar ist er kleiner).
+    static let randOben = 8.0, randLinks = 8.0, randRechts = 24.0
+
+    static func mass(volle: Int, kartenbreite: Double, zoom: Double) -> (knoepfe: Int, skala: Double) {
+        let wunsch = min(1 / zoom, 3)
+        let platz = kartenbreite - randLinks - randRechts
+        if breite(knoepfe: volle) * wunsch <= platz { return (volle, wunsch) }
+        let n = min(volle, kurz)
+        return (n, min(wunsch, platz / breite(knoepfe: n)))
+    }
+}
+
+/// Datei-, Link- und Ordner-Karte. Leistung: keine Materialien; je Karte die zwei Schattenlagen von `.ruhend` (angehoben:
+/// `.angehoben`), bei Auswahl zusätzlich der Akzent-Schein (ein weiterer Schatten – bei 300+ Karten noch ungemessen, DESIGN.md §8).
+/// Hover und Auswahl wirken nur an der betroffenen Karte. Der Hover-Zustand bleibt lokal (`@State`) – jede Karte beobachtet `app`,
+/// ein veröffentlichter Hover ließe bei jeder Mausbewegung alle Karten neu zeichnen.
+struct KarteAnsicht: View, Equatable {
     @EnvironmentObject var app: AppModell
     let e: Eintrag
+    /// Gleich, solange das Objekt gleich ist: Ein Schwenk- oder Zoomschritt der Leinwand wertet die Ansicht nicht neu aus (ihre eigenen Zustände tun es weiter).
+    nonisolated static func == (a: KarteAnsicht, b: KarteAnsicht) -> Bool { a.e == b.e }
     @State private var start: CGPoint?
     @State private var letzteTrans: CGSize = .zero
     @State private var hover = false
+    @GestureState private var zieht = false   // gerade am Ziehen: die Karte hebt sich ab und federt beim Ablegen zurück
     @State private var ordnerInhalt: [OrdnerInhalt.Eintrag] = []
+    @State private var ordnerGeladen = false   // der Export startet keine Aufgaben: dort bleibt der Inhalt ungelesen
     @State private var ordnerAnzahl = 0
+    @State private var vorschauDurchsichtig = false   // Vorschau mit durchsichtigen Stellen (Logo): hellere Matte, s. `VorschauMatte`
+    @State private var badgeWeicht = false   // die Schnellleiste reicht über das Typ-Badge (sie rechnet mit dem Zoom und setzt das hier)
 
     private var markiert: Bool { app.istMarkiert(.karte(e.id)) }
     private var einzeln: Bool { app.auswahl == .karte(e.id) }
+    private var form: RoundedRectangle { RoundedRectangle(cornerRadius: Design.radius.karte, style: .continuous) }
+    private var matte: Color { vorschauDurchsichtig ? Design.vorschauGrund : Design.vorschauGrundDeckend }
+    /// Auf der Leinwand zeigt die Karte alles; in der Präsentation nur Vorschau und Namen: Kommentare, Schlagworte, Größe, Typ-Badge und
+    /// Status sind oft intern gemeint und gehören nicht auf eine Folie vor Publikum.
+    private var intern: Bool { app.praesentation == nil }
+
+    /// Maus darüber – in Debug-Läufen auch erzwungen (`-FundusHover Name`).
+    private var hoverAn: Bool {
+        #if DEBUG
+        if Entwicklung.hoverKarte == e.id { return true }
+        #endif
+        return hover
+    }
 
     /// Beim Skalieren: Links und Finder-Ordner lassen sich frei in Breite/Höhe
     /// ziehen; Dateien (Bild, PDF, Grafik …) behalten ihr Seitenverhältnis.
@@ -246,68 +315,113 @@ struct KarteAnsicht: View {
         (e.istWeblink || e.istOrdnerRef) ? nil : e.seitenverhaeltnis
     }
 
-    private var randStil: AnyShapeStyle {
-        if e.defekt { return AnyShapeStyle(Design.neonFuchsia) }
-        if markiert || hover { return AnyShapeStyle(Design.neon) }
-        return AnyShapeStyle(Design.rahmen)
-    }
-
     var body: some View {
         kern
-        .background(Design.karte)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(randStil, lineWidth: e.defekt ? 2 : (markiert ? 2.5 : (hover ? 2 : 1)))
-        )
-        .overlay {
-            if hover || einzeln {
-                EckGriffe(farbe: Design.neonCyan, verh: griffVerhaeltnis, minB: 120, minH: 72,
-                          rechteck: { CGRect(x: e.x, y: e.y, width: e.breite, height: e.hoehe) },
-                          beginn: { app.beginneAktion() },
-                          aktualisiere: { app.formeKarte(e.id, $0) },
-                          ende: { app.sichereKarteRahmen(e.id) })
-            }
-        }
-        .overlay(alignment: .top) {
-            if hover && !e.defekt { ziehGriff.offset(y: -12) }
-        }
-        .overlay(alignment: .topLeading) {
-            if !e.symbol.isEmpty {
-                Button { app.filtereNachSymbol(e.symbol) } label: {
-                    SymbolAbzeichen(symbol: e.symbol, farbe: Design.linkFarbe(hex: e.farbhex))
+            .background(Design.flaeche)
+            .clipShape(form)
+            .overlay { kontur }
+            // Auswahl: weicher Glow um den Akzentring; sonst nur der ruhende bzw. angehobene Schatten
+            .shadow(color: Design.akzent.opacity(markiert ? 0.32 : 0), radius: markiert ? 10 : 0)
+            .federAnimation(value: markiert)
+            .angehoben(hoverAn || markiert || zieht, skala: zieht ? 1.03 : 1.01)
+            .federAnimation(value: zieht)
+            .overlay {
+                if hoverAn || einzeln {
+                    EckGriffe(verh: griffVerhaeltnis, minB: 120, minH: 72,
+                              ecken: e.symbol.isEmpty ? Ecke.allCases : [.obenRechts, .untenLinks, .untenRechts],
+                              rechteck: { CGRect(x: e.x, y: e.y, width: e.breite, height: e.hoehe) },
+                              beginn: { app.beginneAktion() },
+                              aktualisiere: { app.formeKarte(e.id, $0) },
+                              ende: { app.sichereKarteRahmen(e.id) })
                 }
-                .buttonStyle(.plain)
-                .offset(x: -9, y: -9)
-                .help("Nach diesem Symbol filtern")
             }
-        }
-        .shadow(color: .black.opacity(markiert || hover ? 0.5 : 0.3),
-                radius: markiert || hover ? 18 : 9, y: markiert || hover ? 9 : 4)
-        .scaleEffect(hover ? 1.03 : 1.0)
-        .animation(.easeOut(duration: 0.14), value: hover)
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .task(id: e.pfad) { await ladeOrdnerInhalt() }
-        .gesture(ziehGeste)
-        .onTapGesture(count: 2) { app.oeffne(e) }
-        .onTapGesture(count: 1) { app.objektGetippt(.karte(e.id)) }
-        .contextMenu { menue }
-        .help(e.pfad)
+            .overlay(alignment: .topLeading) {
+                if intern, !e.symbol.isEmpty {
+                    Button { app.filtereNachSymbol(e.symbol) } label: {
+                        SymbolAbzeichen(symbol: e.symbol, farbe: Design.linkFarbe(hex: e.farbhex))
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: -13, y: -13)   // ragt weit genug hinaus, dass das Typ-Badge seinen normalen Rand (8) behält
+                    .help("Nach diesem Symbol filtern").accessibilityLabel("Nach diesem Symbol filtern")
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if hoverAn {
+                    KameraLeser {
+                        schnellleiste
+                            .onChange(of: leisteDecktBadge, initial: true) { _, neu in badgeWeicht = neu }
+                            .onDisappear { badgeWeicht = false }
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .hoverAnimation(value: hoverAn)
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+            .task(id: e.pfad) { await ladeOrdnerInhalt() }
+            .task(id: e.vorschau) {
+                guard let vo = app.vorschauOrdner, let v = e.vorschau else { vorschauDurchsichtig = false; return }
+                vorschauDurchsichtig = await VorschauMatte.hatTransparenz(vo.appendingPathComponent(v))
+            }
+            .gesture(ziehGeste)
+            .onTapGesture(count: 2) { app.oeffne(e) }
+            .onTapGesture(count: 1) { app.objektGetippt(.karte(e.id)) }
+            .contextMenu { menue }
+            .help(e.pfad)
+            .modifier(KarteZugaenglichkeit(e: e, markiert: markiert))
     }
 
-    /// Kleiner Griff zum Herausziehen in den Finder oder eine andere App.
-    private var ziehGriff: some View {
-        HStack(spacing: 3) {
-            Image(systemName: e.istWeblink ? "arrow.up.forward" : "square.and.arrow.up")
-            Text(e.istWeblink ? "Link ziehen" : "in Finder ziehen")
+    /// Feine Innenkontur; Auswahl = 2-pt-Akzentring, fehlende Datei = dezente Warnkontur.
+    @ViewBuilder private var kontur: some View {
+        if markiert { form.strokeBorder(Design.akzent, lineWidth: 2) }
+        else if e.defekt { form.strokeBorder(Design.status.warnung.opacity(0.65), lineWidth: 1) }
+        else { form.strokeBorder(Design.kontur, lineWidth: 1) }
+    }
+
+    // MARK: Schnellaktionen
+
+    /// Material-Leiste oben rechts beim Überfahren: die bestehenden Aktionen der Karte, ohne Umweg über das Kontextmenü.
+    /// Größe und Knopfzahl bestimmt `Schnellleiste.mass`: bei jedem Zoom in Bildschirmgröße bedienbar, nie breiter als die Karte.
+    private var schnellleiste: some View {
+        let m = leistenMass
+        return HStack(spacing: 2) {
+            if !e.defekt {
+                IconKnopf(symbol: e.istWeblink ? "safari" : "arrow.up.forward.app",
+                          titel: e.istWeblink ? "Im Browser öffnen" : (e.istOrdnerRef ? "Im Finder öffnen" : "Öffnen"),
+                          groesse: .klein) { app.oeffne(e) }
+                if e.istDatei, m.knoepfe > Schnellleiste.kurz {
+                    IconKnopf(symbol: "folder", titel: "Im Finder zeigen", groesse: .klein) { app.zeigeImFinder(e) }
+                    IconKnopf(symbol: "eye", titel: "Vorschau", kuerzel: "Leertaste", groesse: .klein) { zeigeVorschau() }
+                }
+            }
+            IconKnopf(symbol: "tag", titel: "Schlagwort hinzufügen", groesse: .klein) {
+                app.einzelAuswahl(.karte(e.id))
+                app.fokusSchlagwort = e.id
+            }
+            if !e.defekt { ZiehGriff(weblink: e.istWeblink) { ziehAnbieter() } }
         }
-        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
-        .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(Capsule().fill(Color.black.opacity(0.62)))
-        .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
-        .onDrag { ziehAnbieter() }
-        .help("In den Finder oder eine andere App ziehen (kopiert die Datei)")
+        .padding(3)
+        .background(Capsule().fill(Design.flaeche.opacity(0.74)))   // hält die Symbole über jedem Vorschaubild lesbar
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Design.kontur, lineWidth: 1))
+        .shadow(color: .black.opacity(0.14), radius: 4, y: 1)
+        .scaleEffect(m.skala, anchor: .topTrailing)
+        .padding(.top, Schnellleiste.randOben).padding(.trailing, Schnellleiste.randRechts)
+    }
+
+    private var leistenMass: (knoepfe: Int, skala: CGFloat) {
+        let m = Schnellleiste.mass(volle: e.defekt ? 1 : (e.istDatei ? 5 : 3), kartenbreite: e.breite, zoom: app.zoom)
+        return (m.knoepfe, CGFloat(m.skala))
+    }
+    /// Reicht die Leiste (rechtsbündig) bis über das Typ-Badge oben links, weicht das Badge ihr.
+    private var leisteDecktBadge: Bool {
+        let m = leistenMass
+        return e.breite - Schnellleiste.randRechts - CGFloat(Schnellleiste.breite(knoepfe: m.knoepfe)) * m.skala < (app.neuereVersion[e.id] == nil ? 96 : 120)
+    }
+
+    private func zeigeVorschau() {
+        guard FileManager.default.fileExists(atPath: e.pfad) else { return }
+        QuickLookVorschau.shared.zeige([e.url])
     }
 
     private func ziehAnbieter() -> NSItemProvider {
@@ -321,16 +435,15 @@ struct KarteAnsicht: View {
         return NSItemProvider(object: e.url as NSURL)
     }
 
+    // MARK: Inhalt
+
     @ViewBuilder private var kern: some View {
         switch e.kategorie {
         case .ordnerExtern: ordnerKarte
         case .weblink:      linkKarte
         default:
             VStack(spacing: 0) {
-                vorschau
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Design.vorschauGrund)
-                    .clipped()
+                vorschauFlaeche
                 fuss
             }
         }
@@ -344,11 +457,18 @@ struct KarteAnsicht: View {
         }.value
         ordnerInhalt = paar.liste
         ordnerAnzahl = paar.anzahl
+        ordnerGeladen = true
+    }
+
+    /// Eigene Farbe des Objekts (nur wenn gesetzt) – erscheint als kleiner Punkt vor dem Namen.
+    private var markierungsFarbe: Color? {
+        guard let h = e.farbhex, !h.isEmpty else { return nil }
+        return Design.linkFarbe(hex: h)
     }
 
     // MARK: Externer Finder-Ordner (zeigt seinen Inhalt)
 
-    private var ordnerFarbe: Color { Design.objektFarbe(3) }   // Bernstein – hebt sich vom Neon ab
+    private var ordnerFarbe: Color { Design.objektFarbe(3) }   // Bernstein – hebt sich vom Akzent ab
 
     private var sichtbareZeilen: Int { max(3, Int((e.hoehe - 104) / 16.5)) }
 
@@ -357,27 +477,30 @@ struct KarteAnsicht: View {
             HStack(spacing: 7) {
                 Image(systemName: e.defekt ? "folder.badge.questionmark" : "folder.fill")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(e.defekt ? Design.neonFuchsia : ordnerFarbe)
+                    .foregroundStyle(e.defekt ? Design.status.warnung : ordnerFarbe)
                 Text(e.name)
-                    .font(Design.grotesk(CGFloat(app.szOrdnerTitel), gewicht: .semibold)).foregroundStyle(Design.tinte)
+                    .font(.system(size: app.szOrdnerTitel, weight: .semibold)).foregroundStyle(Design.text.primaer)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 11).padding(.vertical, 8)
-            .background(ordnerFarbe.opacity(0.16))
+            .padding(.horizontal, 11).padding(.vertical, 9)
+            .background(ordnerFarbe.opacity(0.12))
 
             VStack(alignment: .leading, spacing: 3) {
                 if e.defekt {
-                    Text("Ordner nicht gefunden").font(Design.grotesk(10.5)).foregroundStyle(Design.neonFuchsia)
+                    Chip("Ordner fehlt", symbol: "exclamationmark.triangle.fill", stil: .warnung, groesse: .klein)
+                } else if !ordnerGeladen {
+                    EmptyView()   // lieber nichts als ein falsches „leer“
                 } else if ordnerInhalt.isEmpty {
-                    Text("leer").font(Design.grotesk(10.5)).foregroundStyle(Design.gedaempft)
+                    Text("leer").font(.system(size: app.szOrdnerInhalt)).foregroundStyle(Design.text.sekundaer)
                 } else {
                     ForEach(ordnerInhalt.prefix(sichtbareZeilen)) { kind in
                         OrdnerInhaltZeile(e: e, kind: kind, farbe: ordnerFarbe)
                     }
                     if ordnerAnzahl > sichtbareZeilen {
                         Text("+ \(ordnerAnzahl - sichtbareZeilen) weitere")
-                            .font(Design.grotesk(9.5, gewicht: .medium)).foregroundStyle(ordnerFarbe)
+                            .font(Design.schrift.mikro.weight(.medium)).foregroundStyle(Design.text.sekundaer)
+                            .padding(.leading, 5)
                     }
                 }
                 Spacer(minLength: 0)
@@ -386,13 +509,17 @@ struct KarteAnsicht: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
             HStack(spacing: 5) {
-                Image(systemName: "externaldrive").font(.system(size: 9)).foregroundStyle(ordnerFarbe)
-                Text("\(ordnerAnzahl) Objekte · Finder-Ordner")
-                    .font(Design.grotesk(9.5)).foregroundStyle(Design.gedaempft)
+                Image(systemName: "externaldrive").font(.system(size: 9)).foregroundStyle(Design.text.tertiaer)
+                // Schmale Karte: lieber die kurze Fassung als ein Umbruch hinter dem Punkt
+                ViewThatFits(in: .horizontal) {
+                    Text(ordnerGeladen ? "\(ordnerAnzahl) Objekte · Finder-Ordner" : "Finder-Ordner")
+                    Text(ordnerGeladen ? "\(ordnerAnzahl) Objekte" : "Finder-Ordner")
+                }
+                .font(Design.schrift.mikro).foregroundStyle(Design.text.sekundaer).lineLimit(1)
             }
             .padding(.horizontal, 11).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial)
+            .overlay(alignment: .top) { Trenner() }
         }
     }
 
@@ -419,18 +546,12 @@ struct KarteAnsicht: View {
         VStack(alignment: .leading, spacing: 0) {
             // Kopfbanner: Vorschaubild der Seite (randlos, auf Kartenbreite).
             if istBannerBild, let bild = linkVorschauBild {
-                ZStack {
-                    Rectangle().fill(Color.black.opacity(0.28))
-                    Image(nsImage: bild)
-                        .resizable().aspectRatio(contentMode: .fit)   // ganzes Bild zeigen (auch Hochformat)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: bannerHoehe)
-                .clipped()
-                .overlay(alignment: .bottom) {
-                    LinearGradient(colors: [.clear, .black.opacity(0.22)],
-                                   startPoint: .center, endPoint: .bottom)
-                }
+                Image(nsImage: bild)
+                    .resizable().aspectRatio(contentMode: .fit)   // ganzes Bild zeigen (auch Hochformat)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: bannerHoehe)
+                    .background(matte)
+                    .clipped()
             }
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
@@ -444,35 +565,58 @@ struct KarteAnsicht: View {
                                 .foregroundStyle(linkAkzent)
                         }
                     }
-                    Text(e.webHost).font(Design.grotesk(10)).foregroundStyle(Design.gedaempft)
+                    Text(e.webHost).font(Design.schrift.mikro).foregroundStyle(Design.text.sekundaer)
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     Image(systemName: "arrow.up.forward").font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(linkAkzent.opacity(0.8))
+                        .foregroundStyle(Design.text.tertiaer)
                 }
                 Text(e.name)
-                    .font(Design.grotesk(CGFloat(app.szDateiname), gewicht: .semibold)).foregroundStyle(Design.tinte)
+                    .font(.system(size: app.szDateiname, weight: .medium)).foregroundStyle(Design.text.primaer)
                     .lineLimit(2).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
-                if !e.kommentar.isEmpty {
-                    Divider().overlay(linkAkzent.opacity(0.3))
+                if intern, !e.kommentar.isEmpty {
                     Text(e.kommentar)
-                        .font(Design.grotesk(10.5)).foregroundStyle(Design.gedaempft)
+                        .font(Design.schrift.klein).foregroundStyle(Design.text.sekundaer)
                         .lineLimit(3).truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                if !e.tagListe.isEmpty { TagChips(tags: e.tagListe) }
+                if intern, !e.tagListe.isEmpty { TagChips(tags: e.tagListe) }
             }
-            .padding(.horizontal, 11).padding(.vertical, 10)
+            .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(LinearGradient(colors: [linkAkzent.opacity(0.18), linkAkzent.opacity(0.03)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing))
         .overlay(alignment: .leading) {
-            Rectangle().fill(linkAkzent).frame(width: 3)   // farbiger Streifen am linken Rand
+            Rectangle().fill(linkAkzent).frame(width: 3)   // dezente Objektfarbe: schmaler Streifen am linken Rand
         }
+    }
+
+    // MARK: Datei
+
+    /// Vorschaufläche mit Typ-Badge oben links. Fehlende Dateien erscheinen blass und entfärbt.
+    private var vorschauFlaeche: some View {
+        vorschau
+            .opacity(e.defekt ? 0.4 : 1)
+            .saturation(e.defekt ? 0 : 1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(matte)
+            .clipped()
+            .overlay(alignment: .topLeading) { statusSlot }
+    }
+
+    /// Slot oben links auf der Vorschau: das Typ-Badge – hier kommen später weitere kleine Statussymbole hinzu
+    /// („neuere Version vorhanden“). Er weicht der Schnellleiste, sobald sich beide berühren würden.
+    private var statusSlot: some View {
+        HStack(spacing: 4) {
+            if intern {
+                TypBadge(kategorie: e.kategorie, endung: e.endung)
+                if let aktuell = app.neuereVersion[e.id] { NeuereVersionAbzeichen(aktuell: aktuell) }
+            }
+        }
+        .padding(.leading, 8).padding(.top, 8)
+        .opacity(hoverAn && badgeWeicht ? 0 : 1)
     }
 
     @ViewBuilder private var vorschau: some View {
@@ -488,38 +632,37 @@ struct KarteAnsicht: View {
     }
 
     private var fuss: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Group {
-                    if e.defekt {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Design.neonFuchsia)
-                    } else {
-                        Image(systemName: e.kategorie.symbol).foregroundStyle(Design.neon)
-                    }
-                }
-                .font(.system(size: 11, weight: .semibold))
-                Text(e.name)
-                    .font(Design.grotesk(CGFloat(app.szDateiname), gewicht: .semibold))
-                    .foregroundStyle(Design.tinte)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if intern, let m = markierungsFarbe { Circle().fill(m).frame(width: 7, height: 7) }
+                // Umbruchstellen (Zero-Width-Space) hinter „_“ und „-“: lange Namen brechen dort, nicht mitten in der Endung.
+                Text(e.name.replacingOccurrences(of: "_", with: "_\u{200B}").replacingOccurrences(of: "-", with: "-\u{200B}"))
+                    .font(.system(size: app.szDateiname, weight: .medium))
+                    .foregroundStyle(Design.text.primaer)
                     .lineLimit(2).truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(e.name)
             }
-            if !e.groesseText.isEmpty {
-                Text(e.groesseText)
-                    .font(Design.grotesk(9.5)).foregroundStyle(Design.gedaempft)
-                    .padding(.leading, 18)
+            if intern, e.defekt {
+                Chip("Datei fehlt", symbol: "exclamationmark.triangle.fill", stil: .warnung, groesse: .klein)
+            } else if intern, !e.groesseText.isEmpty {
+                Text(e.groesseText).font(Design.schrift.klein).foregroundStyle(Design.text.sekundaer)
             }
-            if !e.tagListe.isEmpty {
-                TagChips(tags: e.tagListe).padding(.leading, 18).padding(.top, 1)
+            // Zweite Kurzzeile: nur ein Kommentar, den der Nutzer selbst gesetzt oder aus einer Beschreibung übernommen hat – nie ein ungeprüfter KI-Text.
+            if intern, !e.kommentar.isEmpty {
+                Text(e.kommentar).font(Design.schrift.klein).foregroundStyle(Design.text.sekundaer)
+                    .lineLimit(2).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            if intern, !e.tagListe.isEmpty { TagChips(tags: e.tagListe).padding(.top, 2) }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 11).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial)
     }
 
     private var ziehGeste: some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Leinwand.raum))
+            .updating($zieht) { _, ziehend, _ in ziehend = true }
             .onChanged { g in
                 if app.markierung.count > 1 && app.istMarkiert(.karte(e.id)) {
                     if letzteTrans == .zero { app.beginneAktion() }
@@ -593,6 +736,42 @@ struct KarteAnsicht: View {
     }
 }
 
+/// Eine Karte ist für VoiceOver EIN Element („Name, Typ“, gewählt) mit den Aktionen der Schnellleiste. Ohne das wird jede Karte samt Vorschau,
+/// Schriften, Chips und Knöpfen zu einem eigenen Zugänglichkeitsbaum – bei einigen hundert Karten steht die Oberfläche dann sekundenlang still.
+private struct KarteZugaenglichkeit: ViewModifier {
+    @EnvironmentObject var app: AppModell
+    let e: Eintrag
+    let markiert: Bool
+
+    private var art: String { e.istWeblink ? "Link" : (e.istOrdnerRef ? "Finder-Ordner" : e.endung.uppercased()) }
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(e.defekt ? "\(e.name), \(art), Datei fehlt" : "\(e.name), \(art)")
+            .accessibilityAddTraits(markiert ? .isSelected : [])
+            .accessibilityAction(named: e.istWeblink ? "Im Browser öffnen" : "Öffnen") { app.oeffne(e) }
+            .accessibilityAction(named: "Im Finder zeigen") { if e.istDatei { app.zeigeImFinder(e) } }
+            .accessibilityAction(named: "Schlagwort hinzufügen") { app.einzelAuswahl(.karte(e.id)); app.fokusSchlagwort = e.id }
+    }
+}
+
+/// Griff in der Schnellleiste zum Herausziehen der Datei (bzw. des Links) in den Finder oder eine andere App.
+private struct ZiehGriff: View {
+    let weblink: Bool
+    let anbieter: () -> NSItemProvider
+    @State private var hover = false
+
+    var body: some View {
+        IconKnopfDarstellung(symbol: weblink ? "link" : "square.and.arrow.up", groesse: .klein, zustand: hover ? .hover : .ruhend)
+            .onHover { hover = $0 }
+            .hoverAnimation(value: hover)
+            .onDrag(anbieter)
+            .help(weblink ? "Link in eine andere App ziehen" : "In den Finder oder eine andere App ziehen (kopiert die Datei)")
+            .accessibilityLabel(weblink ? "Link ziehen" : "In den Finder ziehen")
+    }
+}
+
 /// Eine anklickbare Zeile im Inhalt eines referenzierten Finder-Ordners.
 /// Ein Klick öffnet das Element direkt, ⌥-Klick zeigt es im Finder. Als echter
 /// Button (statt Tap-Geste) reagiert er zuverlässig – auch in der skalierten
@@ -612,18 +791,18 @@ struct OrdnerInhaltZeile: View {
             HStack(spacing: 6) {
                 Image(systemName: kind.istOrdner ? "folder" : "doc")
                     .font(.system(size: CGFloat(app.szOrdnerInhalt) * 0.86))
-                    .foregroundStyle(kind.istOrdner ? farbe : Design.gedaempft)
-                Text(kind.name).font(Design.grotesk(CGFloat(app.szOrdnerInhalt))).foregroundStyle(Design.tinte)
+                    .foregroundStyle(kind.istOrdner ? farbe : Design.text.sekundaer)
+                Text(kind.name).font(.system(size: app.szOrdnerInhalt)).foregroundStyle(Design.text.primaer)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 Image(systemName: kind.istOrdner ? "arrow.up.forward.square" : "arrow.up.forward.app")
                     .font(.system(size: CGFloat(app.szOrdnerInhalt) * 0.92, weight: .semibold))
-                    .foregroundStyle(farbe)
+                    .foregroundStyle(Design.text.sekundaer)
                     .opacity(hover ? 1 : 0)
             }
             .padding(.horizontal, 5).padding(.vertical, 1.5)
-            .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(hover ? farbe.opacity(0.18) : Color.clear))
+            .background(RoundedRectangle(cornerRadius: Design.radius.chip, style: .continuous)
+                .fill(hover ? Design.hoverFlaeche : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -634,11 +813,30 @@ struct OrdnerInhaltZeile: View {
 
 // MARK: - Ordner (Container)
 
-struct OrdnerAnsicht: View {
+/// Maße der eingeklappten Mappe: eine schmale Kapsel, deren Breite dem Namen folgt. `AppModell.rechteck` rechnet mit denselben
+/// Maßen, damit Verbindungen an der sichtbaren Kante andocken (nicht an der – viel breiteren – ausgeklappten Mappe).
+enum OrdnerKapsel {
+    /// Höhe des Rahmens, in dem die Kapsel mittig sitzt (so hoch war die Kachel schon für Verbinden und Andocken gerechnet).
+    static let hoehe: CGFloat = 46
+    static let kapselHoehe: CGFloat = 36
+
+    static func breite(name: String, symbol: Bool, zaehler: Int, schriftgroesse: Double) -> CGFloat {
+        let schrift = NSFont.systemFont(ofSize: CGFloat(schriftgroesse), weight: .semibold)
+        let text = min(ceil((name as NSString).size(withAttributes: [.font: schrift]).width), 240)
+        let ziffern = CGFloat(String(zaehler).count)
+        // Ränder 2 × 12 · Pfeil 8 · Ordner 17 oder gewähltes Symbol 20 · Name · Zähler-Chip (2 × 6 + Ziffern) · 3 Abstände 8 · Reserve 8
+        return 24 + 8 + (symbol ? 20 : 17) + text + 12 + ziffern * 6.5 + 8 * 3 + 8
+    }
+}
+
+/// Mappe: ausgeklappt ein ruhiger Rahmen in der Mappenfarbe mit Kopfzeile (Pfeil, Ordner, Symbol, Titel, Zähler-Chip),
+/// eingeklappt eine schmale Kapsel.
+struct OrdnerAnsicht: View, Equatable {
     @EnvironmentObject var app: AppModell
     let o: Ordner
+    /// Gleich, solange das Objekt gleich ist: Ein Schwenk- oder Zoomschritt der Leinwand wertet die Ansicht nicht neu aus (ihre eigenen Zustände tun es weiter).
+    nonisolated static func == (a: OrdnerAnsicht, b: OrdnerAnsicht) -> Bool { a.o == b.o }
     @State private var letzteTrans: CGSize = .zero
-    @State private var groesseStart: CGSize?
     @State private var bearbeite = false
     @State private var nameEntwurf = ""
     @FocusState private var fokus: Bool
@@ -647,6 +845,7 @@ struct OrdnerAnsicht: View {
     private var einzeln: Bool { app.auswahl == .ordner(o.id) }
     private var farbe: Color { Design.farbe(index: o.farbe, hex: o.farbhex) }
     private var zielAktiv: Bool { app.zielOrdner == o.id }
+    private var form: RoundedRectangle { RoundedRectangle(cornerRadius: Design.radius.karte, style: .continuous) }
 
     var body: some View {
         Group { if o.eingeklappt { kompakt } else { ausgeklappt } }
@@ -659,32 +858,28 @@ struct OrdnerAnsicht: View {
             }
     }
 
-    // Ausgeklappt: Rahmen mit Titelleiste
+    // Ausgeklappt: Rahmen mit Kopfzeile. Ablegen einer Karte (zielAktiv) färbt die Fläche kräftiger und lässt sie leuchten.
     private var ausgeklappt: some View {
         VStack(spacing: 0) {
             titelleiste
             Spacer(minLength: 0)
         }
         .frame(width: o.breite, height: o.hoehe, alignment: .top)
-        .background(
-            // Leichter, transparenter Farbgrund in der gewählten Mappenfarbe.
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(farbe.opacity(zielAktiv ? 0.22 : 0.10))
-        )
+        .background(form.fill(farbe.opacity(zielAktiv ? 0.16 : 0.06)))
         .contentShape(Rectangle())
         .onTapGesture { app.objektGetippt(.ordner(o.id)) }   // ganze Fläche wählbar/verbindbar
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder((markiert || zielAktiv) ? AnyShapeStyle(farbe)
-                                                      : AnyShapeStyle(farbe.opacity(0.45)),
-                              style: StrokeStyle(lineWidth: zielAktiv ? 2.5 : (markiert ? 2 : 1.5),
-                                                 dash: zielAktiv ? [] : [7, 6]))
+            form.strokeBorder(zielAktiv ? farbe : (markiert ? Design.akzent : farbe.opacity(0.35)),
+                              lineWidth: (zielAktiv || markiert) ? 2 : 1)
                 .allowsHitTesting(false)
         )
-        .shadow(color: zielAktiv ? farbe.opacity(0.5) : .clear, radius: zielAktiv ? 14 : 0)
+        .shadow(color: farbe.opacity(zielAktiv ? 0.4 : 0), radius: zielAktiv ? 12 : 0)
+        .shadow(color: Design.akzent.opacity(markiert ? 0.28 : 0), radius: markiert ? 10 : 0)
+        .federAnimation(value: zielAktiv)   // eine Karte über der Mappe: Fläche und Rand federn auf
+        .federAnimation(value: markiert)
         .overlay {
             if einzeln {
-                EckGriffe(farbe: farbe, verh: nil, minB: 180, minH: 130, groesse: 18,
+                EckGriffe(farbe: farbe, verh: nil, minB: 180, minH: 130,
                           ecken: [.obenRechts, .untenLinks, .untenRechts],
                           rechteck: { CGRect(x: o.x, y: o.y, width: o.breite, height: o.hoehe) },
                           beginn: { app.beginneAktion() },
@@ -696,76 +891,83 @@ struct OrdnerAnsicht: View {
 
     private var titelleiste: some View {
         HStack(spacing: 8) {
-            Button { app.klappeOrdner(o.id) } label: {
-                Image(systemName: o.eingeklappt ? "chevron.right" : "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
-            }.buttonStyle(.plain).foregroundStyle(farbe)
-
-            Image(systemName: "folder.fill").font(.system(size: 12)).foregroundStyle(farbe)
-
-            if !o.symbol.isEmpty {
-                Button { app.filtereNachSymbol(o.symbol) } label: {
-                    Image(systemName: o.symbol).font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(5).background(Circle().fill(farbe))
-                        .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .help("Klick filtert nach diesem Symbol")
-            }
+            pfeil("chevron.down", "Mappe einklappen")
+            kennzeichen(groesse: 12)
 
             if bearbeite {
                 TextField("Name", text: $nameEntwurf)
-                    .textFieldStyle(.plain).font(Design.grotesk(CGFloat(app.szOrdnerTitel), gewicht: .semibold))
-                    .foregroundStyle(.white).focused($fokus)
+                    .textFieldStyle(.plain).font(.system(size: app.szOrdnerTitel, weight: .semibold))
+                    .foregroundStyle(Design.text.primaer).focused($fokus)
                     .onSubmit(commitName)
                     .frame(maxWidth: 180)
             } else {
-                Text(o.name).font(Design.grotesk(CGFloat(app.szOrdnerTitel), gewicht: .semibold)).foregroundStyle(.white)
+                Text(o.name).font(.system(size: app.szOrdnerTitel, weight: .semibold)).foregroundStyle(Design.text.primaer)
+                    .lineLimit(1).truncationMode(.tail)   // bricht nie mitten im Wort um; die Kopfzeile bleibt eine Zeile
                     .onTapGesture(count: 2) { starteBearbeiten() }
+                    .help(o.name)
             }
 
-            Text("\(app.mitgliederZahl(o.id))")
-                .font(Design.grotesk(10, gewicht: .bold)).foregroundStyle(.white.opacity(0.9))
-                .padding(.horizontal, 7).padding(.vertical, 2)
-                .background(Capsule().fill(farbe.opacity(0.45)))
+            Chip.zaehler(app.mitgliederZahl(o.id), stil: .farbe(farbe), groesse: .klein)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Design.paneel)   // fester dunkler Streifen → weiße Schrift auch im Hellmodus lesbar
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 15, topTrailingRadius: 15))
+        .background(farbe.opacity(0.10))
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16))
+        .overlay(alignment: .bottom) { Rectangle().fill(farbe.opacity(0.18)).frame(height: 1) }
         .contentShape(Rectangle())
         .gesture(ziehGeste)   // Titel ziehen = Ordner verschieben
     }
 
-    // Eingeklappt: kompakte Kachel
+    // Eingeklappt: schmale Kapsel (Breite aus `OrdnerKapsel`, mittig in dem 46 pt hohen Rahmen der Verbindungs-Geometrie)
     private var kompakt: some View {
-        HStack(spacing: 8) {
-            Button { app.klappeOrdner(o.id) } label: {
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
-            }.buttonStyle(.plain).foregroundStyle(farbe)
-            Image(systemName: "folder.fill").font(.system(size: 13)).foregroundStyle(farbe)
-            if !o.symbol.isEmpty {
-                Image(systemName: o.symbol).font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white).padding(4.5).background(Circle().fill(farbe))
-                    .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1))
-            }
-            Text(o.name).font(Design.grotesk(CGFloat(app.szOrdnerTitel), gewicht: .semibold)).foregroundStyle(.white)
+        let breite = OrdnerKapsel.breite(name: o.name, symbol: !o.symbol.isEmpty, zaehler: app.mitgliederZahl(o.id),
+                                         schriftgroesse: app.szOrdnerTitel)
+        return HStack(spacing: 8) {
+            pfeil("chevron.right", "Mappe ausklappen")
+            kennzeichen(groesse: 13)
+            Text(o.name).font(.system(size: app.szOrdnerTitel, weight: .semibold)).foregroundStyle(Design.text.primaer)
                 .lineLimit(1)
-            Text("\(app.mitgliederZahl(o.id))")
-                .font(Design.grotesk(10, gewicht: .bold)).foregroundStyle(.white.opacity(0.9))
-                .padding(.horizontal, 7).padding(.vertical, 2)
-                .background(Capsule().fill(farbe.opacity(0.45)))
+            Chip.zaehler(app.mitgliederZahl(o.id), stil: .farbe(farbe), groesse: .klein)
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(Design.paneel)   // fester dunkler Grund → weiße Schrift auch im Hellmodus lesbar
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(markiert ? AnyShapeStyle(farbe) : AnyShapeStyle(farbe.opacity(0.5)),
-                          lineWidth: markiert ? 2 : 1))
+        .padding(.horizontal, 12)
+        .frame(width: breite, height: OrdnerKapsel.kapselHoehe)
+        .background(Capsule().fill(Design.flaeche))
+        .overlay(Capsule().strokeBorder(markiert ? Design.akzent : farbe.opacity(0.5), lineWidth: markiert ? 2 : 1))
+        .shadow(color: Design.akzent.opacity(markiert ? 0.28 : 0), radius: markiert ? 9 : 0)
+        .schatten(.ruhend)
+        .federAnimation(value: markiert)
+        .frame(height: OrdnerKapsel.hoehe)
         .contentShape(Rectangle())
         .onTapGesture { app.objektGetippt(.ordner(o.id)) }
         .gesture(ziehGeste)
+    }
+
+    /// Die Greiffläche wächst beim Herauszoomen mit (wie bei `EckGriffe`): auf dem Bildschirm bleibt sie bis Zoom ⅓ so groß wie bei 100 %.
+    private func pfeil(_ symbol: String, _ titel: String) -> some View {
+        KameraLeser {
+            let mehr = 7 * max(0, CGFloat(min(1 / app.zoom, 3)) - 1)
+            Button { app.klappeOrdner(o.id) } label: {
+                Image(systemName: symbol).font(.system(size: 10, weight: .bold))
+                    .frame(width: 14, height: 20).contentShape(Rectangle().inset(by: -mehr))
+            }
+            .buttonStyle(.plain).foregroundStyle(farbe)
+            .help(titel).accessibilityLabel(titel)
+        }
+    }
+
+    /// Das gewählte Symbol ersetzt das Mappen-Zeichen (beides nebeneinander war doppelt gemeint).
+    @ViewBuilder private func kennzeichen(groesse: CGFloat) -> some View {
+        if o.symbol.isEmpty { Image(systemName: "folder.fill").font(.system(size: groesse)).foregroundStyle(farbe) } else { symbolAbzeichen }
+    }
+
+    @ViewBuilder private var symbolAbzeichen: some View {
+        if !o.symbol.isEmpty {
+            Button { app.filtereNachSymbol(o.symbol) } label: {
+                SymbolAbzeichen(symbol: o.symbol, farbe: farbe, groesse: 20, flach: true)
+            }
+            .buttonStyle(.plain)
+            .help("Klick filtert nach diesem Symbol").accessibilityLabel("Nach diesem Symbol filtern")
+        }
     }
 
     /// Titelleiste ziehen → Ordner + Mitglieder verschieben (oder ganze Markierung).
@@ -801,11 +1003,44 @@ struct OrdnerAnsicht: View {
 
 // MARK: - Übergeordneter Rahmen / Bereich
 
-struct RahmenAnsicht: View {
+/// Fläche eines Bereichs: weicher, fein gestrichelter Rahmen in der Bereichsfarbe. In der App und im Export dieselbe Zeichnung.
+struct BereichsFlaeche: View {
+    let farbe: Color
+    var aktiv = false          // in der Bereichs-Navigation hervorgehoben
+    var optionAktiv = false    // ⌥ gedrückt: die ganze Fläche ist greifbar
+
+    private var form: RoundedRectangle { RoundedRectangle(cornerRadius: Design.radius.sheet, style: .continuous) }
+
+    var body: some View {
+        form.fill(farbe.opacity(aktiv ? 0.09 : (optionAktiv ? 0.10 : 0.045)))
+            .overlay(form.strokeBorder(farbe.opacity(aktiv ? 0.75 : (optionAktiv ? 0.6 : 0.3)),
+                                       style: StrokeStyle(lineWidth: aktiv ? 2 : 1.25, lineCap: .round, dash: [9, 8])))
+    }
+}
+
+/// Titelkapsel eines Bereichs oben links: Symbol in der Bereichsfarbe, Name in der Textfarbe (Eingabefeld beim Umbenennen).
+struct BereichsTitel<Inhalt: View>: View {
+    let farbe: Color
+    @ViewBuilder let inhalt: () -> Inhalt
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "rectangle.dashed").font(.system(size: 11, weight: .semibold)).foregroundStyle(farbe)
+            inhalt()
+        }
+        .padding(.horizontal, 11).padding(.vertical, 6)
+        .background(Capsule().fill(Design.flaeche))
+        .overlay(Capsule().strokeBorder(Design.kontur, lineWidth: 1))
+        .schatten(.ruhend)
+    }
+}
+
+struct RahmenAnsicht: View, Equatable {
     @EnvironmentObject var app: AppModell
     let r: Rahmen
+    /// Gleich, solange das Objekt gleich ist: Ein Schwenk- oder Zoomschritt der Leinwand wertet die Ansicht nicht neu aus (ihre eigenen Zustände tun es weiter).
+    nonisolated static func == (a: RahmenAnsicht, b: RahmenAnsicht) -> Bool { a.r == b.r }
     @State private var letzteTrans: CGSize = .zero
-    @State private var groesseStart: CGSize?
     @State private var bearbeite = false
     @State private var entwurf = ""
     @FocusState private var fokus: Bool
@@ -814,62 +1049,55 @@ struct RahmenAnsicht: View {
     private var aktiv: Bool { app.aktiverRahmen == r.id }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(farbe.opacity(aktiv ? 0.10 : (app.optionAktiv ? 0.12 : 0.055)))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(farbe.opacity(aktiv ? 0.85 : (app.optionAktiv ? 0.75 : 0.40)),
-                                  style: StrokeStyle(lineWidth: aktiv ? 2.5 : (app.optionAktiv ? 2 : 1.5),
-                                                     dash: [11, 8]))
-            )
+        BereichsFlaeche(farbe: farbe, aktiv: aktiv, optionAktiv: app.optionAktiv)
+            .hoverAnimation(value: aktiv)
             .frame(width: r.breite, height: r.hoehe)
             .allowsHitTesting(false)                 // Fläche durchklickbar – Objekte bleiben bedienbar
             // ⌥ gedrückt → ganze Fläche greifbar zum Verschieben.
             .overlay {
                 if app.optionAktiv {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(Color.white.opacity(0.001))
-                        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    RoundedRectangle(cornerRadius: Design.radius.sheet, style: .continuous)
+                        .fill(farbe.opacity(0.001))
+                        .contentShape(RoundedRectangle(cornerRadius: Design.radius.sheet, style: .continuous))
                         .gesture(ziehGeste)
                 }
             }
-            .overlay(alignment: .topLeading) { titelChip.padding(10) }
+            // Auf einer Folie weder Titelchip noch Eck-Griffe (die „ruhigen“ Griffe stehen sonst in jeder Ecke); der Titel steht in der Anzeige.
+            .overlay(alignment: .topLeading) { if app.praesentation == nil { titelChip.padding(12) } }
             .overlay {
-                EckGriffe(farbe: farbe, verh: nil, minB: 400, minH: 280, groesse: 20,
-                          rechteck: { CGRect(x: r.x, y: r.y, width: r.breite, height: r.hoehe) },
-                          beginn: { app.beginneAktion(); app.aktiverRahmen = r.id },
-                          aktualisiere: { app.formeRahmenObjekt(r.id, $0) },
-                          ende: { app.sichereRahmen(r.id) })
+                if app.praesentation == nil {
+                    EckGriffe(farbe: farbe, verh: nil, minB: 400, minH: 280, ruhig: true,
+                              rechteck: { CGRect(x: r.x, y: r.y, width: r.breite, height: r.hoehe) },
+                              beginn: { app.beginneAktion(); app.aktiverRahmen = r.id },
+                              aktualisiere: { app.formeRahmenObjekt(r.id, $0) },
+                              ende: { app.sichereRahmen(r.id) })
+                }
             }
     }
 
     private var titelChip: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "rectangle.dashed").font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(farbe)
+        BereichsTitel(farbe: farbe) {
             if bearbeite {
                 TextField("Bereich", text: $entwurf)
-                    .textFieldStyle(.plain).font(Design.grotesk(12.5, gewicht: .semibold))
-                    .foregroundStyle(.white).focused($fokus).frame(maxWidth: 200)
+                    .textFieldStyle(.plain).font(Design.schrift.text.weight(.semibold))
+                    .foregroundStyle(Design.text.primaer).focused($fokus).frame(maxWidth: 200)
                     .onSubmit(commit)
             } else {
-                Text(r.name).font(Design.grotesk(12.5, gewicht: .semibold)).foregroundStyle(.white)
+                Text(r.name).font(Design.schrift.text.weight(.semibold)).foregroundStyle(Design.text.primaer)
                     .onTapGesture(count: 2) { starteBearbeiten() }
             }
         }
-        .padding(.horizontal, 11).padding(.vertical, 7)
-        .background(Capsule().fill(Design.paneel))   // dunkel → weiße Schrift auch im Hellmodus lesbar
-        .overlay(Capsule().strokeBorder(farbe.opacity(0.7), lineWidth: 1))
         .contentShape(Capsule())
         .gesture(ziehGeste)
         .onTapGesture { app.aktiverRahmen = r.id }
         .help("Ziehen verschiebt den Bereich · ⌥ (Option) halten, um ihn an der ganzen Fläche zu fassen")
         .contextMenu {
             Button("Hierher springen") { app.springeZuRahmen(r.id) }
+            Button("Ab hier präsentieren") { app.startePraesentation(ab: r.id) }
             Button("Umbenennen") { starteBearbeiten() }
             Menu("Farbe") {
                 ForEach(0..<Design.objektFarben.count, id: \.self) { i in
-                    Button("Farbe \(i + 1)") { app.setzeRahmenFarbe(r.id, i) }
+                    Button(Design.objektNamen[i]) { app.setzeRahmenFarbe(r.id, i) }
                 }
             }
             Divider()
@@ -898,30 +1126,48 @@ struct RahmenAnsicht: View {
 
 // MARK: - Notiz (Textfeld)
 
-struct NotizAnsicht: View {
+/// Umriss eines Notizzettels: weich abgerundet, unten rechts die umgeknickte Ecke abgeschnitten.
+struct ZettelForm: Shape {
+    static let ecke: CGFloat = 14
+    var radius: CGFloat = 6
+
+    func path(in r: CGRect) -> Path {
+        let e = Self.ecke
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + radius, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
+        p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.minY), tangent2End: CGPoint(x: r.maxX, y: r.minY + radius), radius: radius)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - e))
+        p.addLine(to: CGPoint(x: r.maxX - e, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.maxY - radius), radius: radius)
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: r.minY), tangent2End: CGPoint(x: r.minX + radius, y: r.minY), radius: radius)
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct NotizAnsicht: View, Equatable {
     @EnvironmentObject var app: AppModell
     let n: Notiz
+    /// Gleich, solange das Objekt gleich ist: Ein Schwenk- oder Zoomschritt der Leinwand wertet die Ansicht nicht neu aus (ihre eigenen Zustände tun es weiter).
+    nonisolated static func == (a: NotizAnsicht, b: NotizAnsicht) -> Bool { a.n == b.n }
     @State private var start: CGPoint?
     @State private var letzteTrans: CGSize = .zero
-    @State private var groesseStart: CGSize?
     @State private var bearbeite = false
     @State private var entwurf = ""
+    @GestureState private var zieht = false   // gerade am Ziehen: der Zettel hebt sich ab und federt beim Ablegen zurück
 
     private var markiert: Bool { app.istMarkiert(.notiz(n.id)) }
     private var einzeln: Bool { app.auswahl == .notiz(n.id) }
     private var istZettel: Bool { n.zettel }
-    /// Füllfarbe eines Zettels (kräftig, aus Palette/Hex).
+    /// Grundfarbe eines Zettels (Palette/Hex); die Fläche ist ihr Pastell, die Schrift die dunkle Zettel-Tinte.
     private var zettelFarbe: Color { Design.farbe(index: n.farbe, hex: n.farbhex) }
     private var textFarbe: Color {
-        if istZettel { return Color(red: 0.17, green: 0.15, blue: 0.11) }
-        // Freier Text/Überschrift: heller Standard (≈Weiß) wäre auf hellem Canvas
-        // unsichtbar → dann dunkle Tinte verwenden.
-        if !app.istDunkel, n.farbhex == nil, n.farbe == 0 {
-            return Color(red: 0.12, green: 0.14, blue: 0.20)
-        }
-        return Design.notizTextFarbe(farbe: n.farbe, hex: n.farbhex)
+        istZettel ? Design.zettelTinte : Design.notizTextFarbe(farbe: n.farbe, hex: n.farbhex)
     }
-    /// Akzent für Rahmen/Griff: beim Zettel die Füllfarbe, sonst die Textfarbe.
+    /// Farbe für das Symbol-Abzeichen: beim Zettel seine Grundfarbe, sonst die Textfarbe.
     private var akzent: Color { istZettel ? zettelFarbe : textFarbe }
     /// Schriftgröße nach Stil – individuell in den Einstellungen festgelegt.
     private var schriftGroesse: CGFloat { CGFloat(app.notizGroesse(n.stil)) }
@@ -936,92 +1182,97 @@ struct NotizAnsicht: View {
     private var schrift: Font { .system(size: schriftGroesse, weight: schriftGewicht) }
 
     var body: some View {
-        inhalt
+        // Post-it: immer als Papier gefüllt, mit weichem Schatten. Freier Text: rahmenlos, Fläche und Ring nur bei Auswahl.
+        let blatt = inhalt
             .frame(width: n.breite, height: n.hoehe, alignment: .topLeading)
-            // Post-it: immer farbig gefüllt. Freier Text: rahmenlos, Rahmen nur bei Auswahl.
+            .clipShape(blattForm)   // zu langer Text endet am Blatt statt darunter auf der Leinwand zu hängen
             .background(hintergrund)
             .overlay(rand)
             .overlay(alignment: .bottomTrailing) { if istZettel { eselsohr } }
-            .shadow(color: .black.opacity(istZettel ? 0.34 : ((markiert || bearbeite) ? 0.3 : 0)),
-                    radius: istZettel ? 8 : 6, y: istZettel ? 5 : 3)
-            .contentShape(Rectangle())
-            .overlay(alignment: .topLeading) {
-                if !n.symbol.isEmpty {
-                    Button { app.filtereNachSymbol(n.symbol) } label: {
-                        SymbolAbzeichen(symbol: n.symbol, farbe: akzent)
-                    }
-                    .buttonStyle(.plain)
-                    .offset(x: -9, y: -9)
-                    .help("Nach diesem Symbol filtern")
+        Group {
+            if istZettel { blatt.schatten(zieht ? .angehoben : .zettel).scaleEffect(zieht ? 1.03 : 1) } else { blatt }
+        }
+        .shadow(color: Design.akzent.opacity(markiert ? 0.3 : 0), radius: markiert ? 9 : 0)
+        .federAnimation(value: markiert)
+        .federAnimation(value: zieht)
+        .contentShape(Rectangle())
+        .overlay(alignment: .topLeading) {
+            if app.praesentation == nil, !n.symbol.isEmpty {   // Status-Symbole sind intern: nicht auf eine Folie
+                Button { app.filtereNachSymbol(n.symbol) } label: {
+                    SymbolAbzeichen(symbol: n.symbol, farbe: akzent)
                 }
+                .buttonStyle(.plain)
+                .offset(x: -9, y: -9)
+                .help("Nach diesem Symbol filtern").accessibilityLabel("Nach diesem Symbol filtern")
             }
-            .overlay {
-                if einzeln || bearbeite {
-                    EckGriffe(farbe: akzent, verh: nil, minB: 120, minH: 54, groesse: 13,
-                              rechteck: { CGRect(x: n.x, y: n.y, width: n.breite, height: n.hoehe) },
-                              beginn: { app.beginneAktion() },
-                              aktualisiere: { app.formeNotiz(n.id, $0) },
-                              ende: { app.sichereNotizRahmen(n.id) })
-                }
+        }
+        .overlay {
+            if einzeln || bearbeite {
+                EckGriffe(verh: nil, minB: max(120, mindestmass.breite), minH: max(54, mindestmass.hoehe),
+                          ecken: n.symbol.isEmpty ? Ecke.allCases : [.obenRechts, .untenLinks, .untenRechts],
+                          rechteck: { CGRect(x: n.x, y: n.y, width: n.breite, height: n.hoehe) },
+                          beginn: { app.beginneAktion() },
+                          aktualisiere: { app.formeNotiz(n.id, $0) },
+                          ende: { app.sichereNotizRahmen(n.id) })
             }
-            .gesture(ziehGeste, including: bearbeite ? .subviews : .all)
-            .onTapGesture(count: 2) { starte() }
-            .onTapGesture(count: 1) { app.objektGetippt(.notiz(n.id)) }
-            .onAppear { if app.fokusNotiz == n.id { app.fokusNotiz = nil; starte() } }
-            .onChange(of: app.notizBearbeiten) { _, v in
-                if v == n.id { app.notizBearbeiten = nil; starte() }
-            }
-            .onChange(of: app.auswahl) { _, neu in
-                if bearbeite && neu != .notiz(n.id) { beendeBearbeiten() }
-            }
-            .contextMenu { menue }
+        }
+        .gesture(ziehGeste, including: bearbeite ? .subviews : .all)
+        .onTapGesture(count: 2) { starte() }
+        .onTapGesture(count: 1) { app.objektGetippt(.notiz(n.id)) }
+        .onAppear { if app.fokusNotiz == n.id { app.fokusNotiz = nil; starte() } }
+        .onChange(of: app.notizBearbeiten) { _, v in
+            if v == n.id { app.notizBearbeiten = nil; starte() }
+        }
+        .onChange(of: app.auswahl) { _, neu in
+            if bearbeite && neu != .notiz(n.id) { beendeBearbeiten() }
+        }
+        .contextMenu { menue }
     }
+
+    /// Umriss des Blatts (Zettel mit abgeschnittener Ecke, freier Text mit Auswahlfläche) – daran wird der Text abgeschnitten.
+    private var blattForm: AnyShape {
+        istZettel ? AnyShape(ZettelForm()) : AnyShape(RoundedRectangle(cornerRadius: Design.radius.control, style: .continuous))
+    }
+    private var mindestmass: (breite: Double, hoehe: Double) { app.notizMinimum(n.stil) }
 
     @ViewBuilder private var hintergrund: some View {
         if istZettel {
-            // Papier mit feinem Lichtverlauf (oben heller, unten leicht abgedunkelt) –
-            // wirkt plastischer, wie ein echtes Haftnotiz-Blatt.
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(Design.pastell(zettelFarbe))
-                .overlay(
-                    LinearGradient(colors: [Color.white.opacity(0.28), .clear, Color.black.opacity(0.06)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous)))
+            // Papier: Pastell der Zettelfarbe, nach unten einen Hauch tiefer (deckende Stützstellen, siehe `Design.pastell`).
+            ZettelForm().fill(LinearGradient(colors: [Design.pastell(zettelFarbe), Design.pastell(zettelFarbe, tiefe: 0.06)],
+                                             startPoint: .top, endPoint: .bottom))
         } else {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill((markiert || bearbeite) ? Color.black.opacity(0.38) : Color.clear)
+            RoundedRectangle(cornerRadius: Design.radius.control, style: .continuous)
+                .fill((markiert || bearbeite) ? Design.hoverFlaeche : Color.clear)
         }
     }
 
-    /// Umgeknickte Ecke unten rechts – das klassische Post-it-Signal.
+    /// Umgeknickte Ecke unten rechts – das klassische Post-it-Signal: die Rückseite des Blatts, etwas dunkler als das Papier.
     private var eselsohr: some View {
-        let s: CGFloat = 16
+        let s = ZettelForm.ecke
         return ZStack {
             Path { p in
                 p.move(to: CGPoint(x: s, y: 0))
-                p.addLine(to: CGPoint(x: s, y: s))
+                p.addLine(to: CGPoint(x: 0, y: 0))
                 p.addLine(to: CGPoint(x: 0, y: s))
                 p.closeSubpath()
             }
-            .fill(LinearGradient(colors: [zettelFarbe.opacity(0.65), Design.pastell(zettelFarbe)],
-                                 startPoint: .topTrailing, endPoint: .bottomLeading))
+            .fill(LinearGradient(colors: [Design.pastell(zettelFarbe, tiefe: 0.08), Design.pastell(zettelFarbe, tiefe: 0.24)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
             Path { p in
                 p.move(to: CGPoint(x: s, y: 0))
                 p.addLine(to: CGPoint(x: 0, y: s))
             }
-            .stroke(Color.white.opacity(0.55), lineWidth: 0.8)
+            .stroke(Design.zettelTinte.opacity(0.16), lineWidth: 0.75)
         }
         .frame(width: s, height: s)
-        .shadow(color: .black.opacity(0.18), radius: 1.5, x: -1, y: -1)
     }
 
     @ViewBuilder private var rand: some View {
         if istZettel {
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .strokeBorder(zettelFarbe.opacity(markiert ? 0.95 : 0.4), lineWidth: markiert ? 2.5 : 1)
+            if markiert { ZettelForm().stroke(Design.akzent, lineWidth: 2) }
         } else {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(akzent, lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: Design.radius.control, style: .continuous)
+                .strokeBorder(Design.akzent, lineWidth: 1.5)
                 .opacity((markiert || bearbeite) ? 1 : 0)
         }
     }
@@ -1043,6 +1294,7 @@ struct NotizAnsicht: View {
 
     private var ziehGeste: some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Leinwand.raum))
+            .updating($zieht) { _, ziehend, _ in ziehend = true }
             .onChanged { g in
                 if app.markierung.count > 1 && app.istMarkiert(.notiz(n.id)) {
                     if letzteTrans == .zero { app.beginneAktion() }
@@ -1088,170 +1340,17 @@ struct NotizAnsicht: View {
         guard bearbeite else { return }
         bearbeite = false
         app.setzeNotizText(n.id, entwurf)
-    }
-}
-
-// MARK: - Verbindungslinien
-
-/// Zeichnet alle Verbindungen in Bildschirm-Koordinaten (nicht im skalierten
-/// Container) – dadurch bleiben Kurven und Pfeilspitzen bei jedem Zoom scharf,
-/// und die Pfeilspitze hat eine konstante, saubere Größe.
-struct VerbindungenCanvas: View {
-    @EnvironmentObject var app: AppModell
-
-    var body: some View {
-        Canvas { ctx, _ in
-            let z = app.zoom, sx = app.schwenk.width, sy = app.schwenk.height
-            func punkt(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * z + sx, y: p.y * z + sy) }
-            for v in app.verbindungen {
-                guard let g = app.linienGeometrie(v) else { continue }
-                let p0 = punkt(g.p0), c1 = punkt(g.c1), c2 = punkt(g.c2), p3 = punkt(g.p3)
-                var bogen = Path()
-                bogen.move(to: p0)
-                bogen.addCurve(to: p3, control1: c1, control2: c2)
-                ctx.stroke(bogen, with: .color(Design.neonCyan.opacity(0.78)),
-                           style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                // Saubere, dreieckige Pfeilspitze am Ziel (konstante Größe).
-                let ang = atan2(p3.y - c2.y, p3.x - c2.x)
-                let laenge = 12.0, halbBreite = 6.5
-                let nx = -sin(ang), ny = cos(ang)
-                let basis = CGPoint(x: p3.x - cos(ang) * laenge, y: p3.y - sin(ang) * laenge)
-                var spitze = Path()
-                spitze.move(to: p3)
-                spitze.addLine(to: CGPoint(x: basis.x + nx * halbBreite, y: basis.y + ny * halbBreite))
-                spitze.addLine(to: CGPoint(x: basis.x - nx * halbBreite, y: basis.y - ny * halbBreite))
-                spitze.closeSubpath()
-                ctx.fill(spitze, with: .color(Design.neonCyan.opacity(0.92)))
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-/// Zeichnet die Andock-Hilfslinien in Bildschirmkoordinaten (scharf bei jedem Zoom).
-struct HilfslinienCanvas: View {
-    @EnvironmentObject var app: AppModell
-
-    var body: some View {
-        Canvas { ctx, _ in
-            let z = app.zoom, sx = app.schwenk.width, sy = app.schwenk.height
-            for l in app.hilfslinien {
-                var p = Path()
-                if l.vertikal {
-                    let x = l.wert * z + sx
-                    p.move(to: CGPoint(x: x, y: l.von * z + sy))
-                    p.addLine(to: CGPoint(x: x, y: l.bis * z + sy))
-                } else {
-                    let y = l.wert * z + sy
-                    p.move(to: CGPoint(x: l.von * z + sx, y: y))
-                    p.addLine(to: CGPoint(x: l.bis * z + sx, y: y))
-                }
-                ctx.stroke(p, with: .color(Design.neonFuchsia.opacity(0.95)),
-                           style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-struct VerbindungLinie: View {
-    @EnvironmentObject var app: AppModell
-    let v: Verbindung
-
-    var body: some View {
-        if let g = app.linienGeometrie(v) {
-            // Tangente am Ziel (für die Pfeilrichtung): p3 − c2.
-            let ang = atan2(g.p3.y - g.c2.y, g.p3.x - g.c2.x)
-            ZStack(alignment: .topLeading) {
-                Path { p in
-                    p.move(to: g.p0)
-                    p.addCurve(to: g.p3, control1: g.c1, control2: g.c2)
-                }
-                .stroke(Design.neonCyan.opacity(0.75),
-                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                // Pfeilspitze dockt an der Kante des Zielobjekts an.
-                Image(systemName: "arrowtriangle.right.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Design.neonCyan.opacity(0.9))
-                    .rotationEffect(.radians(ang))
-                    .offset(x: g.p3.x - cos(ang) * 6 - 6.5, y: g.p3.y - sin(ang) * 6 - 6.5)
-            }
-            .allowsHitTesting(false)
-        }
-    }
-}
-
-/// Mittelpunkt einer Verbindung: zeigt (optional) ihre Beschriftung und bietet
-/// beim Überfahren Bearbeiten und Entfernen. Doppelklick beschriftet.
-struct VerbindungPunkt: View {
-    @EnvironmentObject var app: AppModell
-    let v: Verbindung
-    @State private var hover = false
-    @State private var bearbeite = false
-    @State private var entwurf = ""
-    @FocusState private var fokus: Bool
-
-    var body: some View {
-        if let g = app.linienGeometrie(v) {
-            // 0×0-Anker am Mittelpunkt → Overlay zentriert die Steuerung dort.
-            Color.clear.frame(width: 0, height: 0)
-                .offset(x: g.mitte.x, y: g.mitte.y)
-                .overlay { steuerung }
-        }
+        app.beendeNotizText()
+        app.wachseNotiz(n.id, auf: noetigeHoehe(fuer: entwurf))   // der Editor scrollt, die Anzeige nicht: das Blatt wächst mit dem Text
     }
 
-    @ViewBuilder private var steuerung: some View {
-        if bearbeite {
-            TextField("Beschriftung", text: $entwurf)
-                .textFieldStyle(.plain).font(Design.grotesk(11, gewicht: .semibold))
-                .foregroundStyle(.white).frame(width: 118).focused($fokus)
-                .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(Capsule().fill(Design.paneel))
-                .overlay(Capsule().strokeBorder(Design.neonCyan, lineWidth: 1))
-                .onSubmit(sichern)
-                .onKeyPress(.escape) { bearbeite = false; return .handled }
-                .onChange(of: fokus) { _, f in if !f { sichern() } }
-        } else {
-            HStack(spacing: 5) {
-                if !v.label.isEmpty {
-                    Text(v.label).font(Design.grotesk(10.5, gewicht: .semibold)).foregroundStyle(.white)
-                        .lineLimit(1)
-                } else if !hover {
-                    Circle().fill(Design.neonCyan).frame(width: 11, height: 11)
-                        .overlay(Circle().strokeBorder(.white.opacity(0.4), lineWidth: 0.5))
-                }
-                if hover {
-                    Image(systemName: v.label.isEmpty ? "text.badge.plus" : "pencil")
-                        .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                        .onTapGesture { starte() }
-                    Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
-                        .onTapGesture { app.loescheVerbindung(v.id) }
-                }
-            }
-            .padding(.horizontal, v.label.isEmpty && !hover ? 0 : 7)
-            .padding(.vertical, v.label.isEmpty && !hover ? 0 : 4)
-            .background {
-                if !(v.label.isEmpty && !hover) {
-                    Capsule().fill(hover ? Design.paneel : Design.neonCyan.opacity(0.9))
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
-                }
-            }
-            .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-            .contentShape(Rectangle())
-            .onHover { hover = $0 }
-            .onTapGesture(count: 2) { starte() }
-            .help(v.label.isEmpty ? "Doppelklick beschriftet · ✕ entfernt" : "Doppelklick bearbeitet · ✕ entfernt")
-        }
-    }
-
-    private func starte() {
-        entwurf = v.label
-        bearbeite = true
-        DispatchQueue.main.async { fokus = true }
-    }
-    private func sichern() {
-        app.setzeVerbindungLabel(v.id, entwurf)
-        bearbeite = false
+    /// Höhe, die der angezeigte Text bei der Breite des Blatts braucht (samt Rand) – mit derselben Ansicht gemessen wie die Anzeige.
+    private func noetigeHoehe(fuer text: String) -> Double {
+        let anzeige = NotizInhalt(text: text, font: schrift, farbe: textFarbe, toggle: { _ in })
+            .padding(istZettel ? 11 : 9)
+            .frame(width: n.breite)
+            .fixedSize(horizontal: false, vertical: true)
+        return Double(NSHostingView(rootView: anzeige).fittingSize.height)
     }
 }
 
@@ -1267,7 +1366,7 @@ struct AblegeZiel: DropDelegate {
     }
 
     func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [UTType.fileURL, UTType.url, UTType.plainText])
+        app.praesentation == nil && info.hasItemsConforming(to: [UTType.fileURL, UTType.url, UTType.plainText])
     }
 
     func performDrop(info: DropInfo) -> Bool {

@@ -10,7 +10,8 @@ final class VorschauCache {
     private let icons = NSCache<NSString, NSImage>()
 
     private init() {
-        bilder.countLimit = 500
+        bilder.countLimit = 1500
+        bilder.totalCostLimit = 256 * 1024 * 1024   // nach Pixeln (4 Byte je Pixel): dekodierte Vorschauen sind bis 1024×1280 groß, Tausende wären Gigabyte
     }
 
     /// Vorschaubild zu einem Dateinamen im `.vorschau/`-Ordner – aus dem Cache,
@@ -19,7 +20,8 @@ final class VorschauCache {
         let key = name as NSString
         if let vorhanden = bilder.object(forKey: key) { return vorhanden }
         guard let geladen = NSImage(contentsOf: ordner.appendingPathComponent(name)) else { return nil }
-        bilder.setObject(geladen, forKey: key)
+        let pixel = geladen.representations.first.map { max($0.pixelsWide, 1) * max($0.pixelsHigh, 1) } ?? Int(geladen.size.width * geladen.size.height * 4)
+        bilder.setObject(geladen, forKey: key, cost: pixel * 4)
         return geladen
     }
 

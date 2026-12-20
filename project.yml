@@ -23,12 +23,14 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "1.3"
+    CURRENT_PROJECT_VERSION: "4"
     CODE_SIGN_STYLE: Automatic
     # „Daniel Bittner (Personal Team)" – dieselbe kostenlose Apple-ID wie bei
     # Tafel/KanbanMac. Andere Apple-ID: hier eintragen und xcodegen laufen lassen.
     DEVELOPMENT_TEAM: UP525XB6FJ
+    # Akzentfarbe der Systemsteuerelemente (Textauswahl, Fokusring, Menü-Markierung): Farbsatz AccentColor im Katalog.
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 
 targets:
   Fundus:
@@ -46,8 +48,8 @@ targets:
         CFBundleName: FUNDUS
         CFBundleDisplayName: FUNDUS
         # Version (sonst setzt XcodeGen die generierte Info.plist auf 1.0).
-        CFBundleShortVersionString: "1.2"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "1.3"
+        CFBundleVersion: "4"
         # Deutsch als Haupt-/Entwicklungssprache → Systemmenüs auf Deutsch.
         CFBundleDevelopmentRegion: de
         CFBundleLocalizations: [de, en]

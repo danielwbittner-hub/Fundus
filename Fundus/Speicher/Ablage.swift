@@ -3,16 +3,33 @@ import Foundation
 /// Besitzt die Datenbank und kapselt alle Zugriffe. Als Akteur: die Leinwand
 /// (Haupt-Thread) und die Hintergrund-Indizierung greifen gefahrlos zu.
 actor Ablage {
-    private let db: Datenbank
+    /// Nur für `Ablage+<Thema>.swift` (im Actor, nie herausgeben); Muster: Werkzeuge/logik/p0-basis.md
+    let db: Datenbank
     private var fts5 = true
+    /// Zeiten (hinzugefügt, Dateidatum) und abgelehnte Tag-Vorschläge gerade gelöschter Karten, damit ein Undo über `ersetzeInhalt` sie mit der
+    /// alten ID zurückbringen kann: `Eintrag` trägt diese Werte nicht, ohne den Merker wären die Karten danach undatiert („Ohne Datum“,
+    /// trifft weder „zuletzt hinzugefügt“ noch „unberührt“) und abgelehnte Vorschläge kämen wieder. Nur im Speicher wie der Undo-Stapel der App,
+    /// höchstens `merkerMax` Karten (die ältesten fallen zuerst heraus).
+    private var loeschMerker: [Int: (erstellt: Double, geaendert: Double, abgelehnt: [String])] = [:]
+    private var loeschMerkerReihe: [Int] = []
+    private static let merkerMax = 2_000
+    /// Ort von Fundus.db; der Ordner der Bibliothek steht in `dbOrdner` (Ablage+Basis.swift). Ohne `await` lesbar.
+    let dbURL: URL
+    /// Was die Vorab-Sicherung beim Öffnen getan hat (Fundus/Logik/Basis/Vorabsicherung.swift). Ohne `await` lesbar.
+    let vorabSicherung: Vorabsicherung.Ergebnis
 
-    init(dbURL: URL) throws {
-        let d = try Datenbank(pfad: dbURL.path)
+    /// `journal`: Journal-Modus der Datei (Standard WAL wie bisher; im Sync-Ordner DELETE, siehe Fundus/Logik/SyncSchutz). nil = nicht anfassen.
+    init(dbURL: URL, journal: Datenbank.Journal? = .wal) throws {
+        let d = try Datenbank(pfad: dbURL.path, journal: journal)
+        self.dbURL = dbURL
         db = d
+        vorabSicherung = Vorabsicherung.pruefe(d, dbURL: dbURL)   // vor dem Schema: hält den Stand von Version 1.2 fest
         fts5 = Ablage.schema(d)
     }
 
-    func checkpoint() { db.checkpoint() }
+    /// WAL in die Hauptdatei zurückschreiben; false = nicht vollständig (z. B. fremder Leser hält das WAL fest).
+    @discardableResult
+    func checkpoint() -> Bool { db.checkpoint() }
 
     // MARK: Schema
 
@@ -139,7 +156,10 @@ actor Ablage {
                 );
             """)
         }
-        db.schreibe("INSERT OR IGNORE INTO board(id,name) VALUES(1,?)", [.text("Pinnwand")])
+        if db.schreibe("INSERT OR IGNORE INTO board(id,name) VALUES(1,?)", [.text("Pinnwand")]),
+           db.lies("SELECT changes()", [], { $0.ganz(0) }).first == 1 {   // Board 1 war gelöscht und ist jetzt neu da
+            Sammlungen.legeNeuVergebeneZieleStill(db: db, leinwaende: [1])
+        }
         // Beim Start einmalig verwaiste Volltext-Zeilen (ohne Eintrag) entfernen.
         db.exec("DELETE FROM volltext WHERE rowid NOT IN (SELECT id FROM eintrag);")
         return hatFTS5
@@ -268,12 +288,24 @@ actor Ablage {
                     [.text(adresse), .text(titel), .text(kommentar), .ganz(id)])
     }
 
-    func setzeKommentar(_ id: Int, _ kommentar: String) {
+    @discardableResult
+    func setzeKommentar(_ id: Int, _ kommentar: String) -> Bool {
         db.schreibe("UPDATE eintrag SET kommentar=? WHERE id=?", [.text(kommentar), .ganz(id)])
     }
 
-    func setzeTags(_ id: Int, _ tags: String) {
-        db.schreibe("UPDATE eintrag SET tags=? WHERE id=?", [.text(tags), .ganz(id)])
+    /// Setzt die Tags. Der Tag-Präfix des Volltexts (`tags + "\n"`) wird in derselben Transaktion mitgetauscht, der Text dahinter
+    /// (OCR!) bleibt. Gibt true zurück, wenn der Volltext danach zu den Tags passt; false = noch kein Volltext oder Präfix nicht
+    /// synchron (oder die Transaktion scheiterte, dann blieb alles beim Alten) → dann muss der Aufrufer neu indizieren
+    /// (Ablage+Tags.swift, Werkzeuge/logik/p4-tags.md).
+    @discardableResult
+    func setzeTags(_ id: Int, _ tags: String) -> Bool {
+        var imVolltext = false
+        let ok = db.inTransaktion {
+            let alt = db.lies("SELECT tags FROM eintrag WHERE id=?", [.ganz(id)]) { $0.text(0) }.first
+            db.schreibe("UPDATE eintrag SET tags=? WHERE id=?", [.text(tags), .ganz(id)])
+            if let alt { imVolltext = tagsPraefixTauschen(id, alt: alt, neu: tags) }
+        }
+        return ok && imVolltext
     }
 
     func setzeFarbe(_ id: Int, _ farbe: Int) {
@@ -319,10 +351,42 @@ actor Ablage {
                     [.text(pfad), .text((pfad as NSString).lastPathComponent), .ganz(id)])
     }
 
-    func entferne(_ id: Int) {
+    /// `false` = nichts gelöscht (Transaktion gescheitert und zurückgerollt).
+    @discardableResult
+    func entferne(_ id: Int) -> Bool {
         db.inTransaktion {
+            merkeVorDemLoeschen("id=\(id)")
             db.schreibe("DELETE FROM eintrag WHERE id=?", [.ganz(id)])
             db.schreibe("DELETE FROM volltext WHERE rowid=?", [.ganz(id)])
+        }
+    }
+
+    /// Mehrfach-Löschen („Alles markieren“, Entf): Karten, Zettel und Mappen samt ihren Verbindungen in EINER Transaktion – je Objekt
+    /// eine eigene wäre bei Tausenden quadratisch langsam. Die Mitglieder gelöschter Mappen bleiben auf der Leinwand (ohne Mappe).
+    /// `false` = nichts gelöscht (zurückgerollt).
+    @discardableResult
+    func entferneMarkierte(karten: Set<Int>, zettel: Set<Int>, mappen: Set<Int>) -> Bool {
+        func stuecke(_ ids: Set<Int>) -> [String] {   // Ganzzahlen, nie Text: das Einsetzen in die SQL-Zeile ist sicher
+            let liste = ids.sorted()
+            return stride(from: 0, to: liste.count, by: 500).map { liste[$0..<min($0 + 500, liste.count)].map(String.init).joined(separator: ",") }
+        }
+        return db.inTransaktion {
+            for l in stuecke(karten) {
+                merkeVorDemLoeschen("id IN (\(l))")
+                db.schreibe("DELETE FROM eintrag WHERE id IN (\(l))")
+                db.schreibe("DELETE FROM volltext WHERE rowid IN (\(l))")
+            }
+            for l in stuecke(zettel) { db.schreibe("DELETE FROM notiz WHERE id IN (\(l))") }
+            for l in stuecke(mappen) {
+                db.schreibe("UPDATE eintrag SET ordner_id=NULL WHERE ordner_id IN (\(l))")
+                db.schreibe("UPDATE notiz SET ordner_id=NULL WHERE ordner_id IN (\(l))")
+                db.schreibe("DELETE FROM ordner WHERE id IN (\(l))")
+            }
+            for (art, ids) in [(0, karten), (1, zettel), (2, mappen)] {
+                for l in stuecke(ids) {
+                    db.schreibe("DELETE FROM verbindung WHERE (a_art=\(art) AND a_id IN (\(l))) OR (b_art=\(art) AND b_id IN (\(l)))")
+                }
+            }
         }
     }
 
@@ -330,7 +394,9 @@ actor Ablage {
     /// Der INSERT greift nur, wenn der Eintrag noch existiert – so bleibt keine
     /// verwaiste Volltext-Zeile zurück, falls die Karte zwischenzeitlich (während
     /// der Hintergrund-Indizierung) gelöscht wurde.
-    func setzeInhalt(_ id: Int, name: String, inhalt: String) {
+    /// `false` = nichts geschrieben (Transaktion gescheitert und zurückgerollt).
+    @discardableResult
+    func setzeInhalt(_ id: Int, name: String, inhalt: String) -> Bool {
         db.inTransaktion {
             db.schreibe("DELETE FROM volltext WHERE rowid=?", [.ganz(id)])
             db.schreibe("INSERT INTO volltext(rowid,name,inhalt) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM eintrag WHERE id=?)",
@@ -417,7 +483,9 @@ actor Ablage {
         """, [.ganz(board), .text("Mappe"), .komma(x), .komma(y),
               .komma(420), .komma(320), .komma(Date().timeIntervalSince1970)])
         guard ok else { return nil }
-        return Ordner(id: db.letzteID, name: "Mappe", x: x, y: y,
+        let id = db.letzteID
+        Sammlungen.legeNeuVergebeneZieleStill(db: db, mappen: [id])
+        return Ordner(id: id, name: "Mappe", x: x, y: y,
                       breite: 420, hoehe: 320, eingeklappt: false, farbe: 0, farbhex: nil)
     }
 
@@ -557,9 +625,15 @@ actor Ablage {
 
     // MARK: Undo/Redo – Board-Inhalt id-erhaltend abgleichen
 
+    /// `false` = nichts übernommen (Transaktion gescheitert und zurückgerollt; der Stand in der Datenbank bleibt der alte).
+    /// `volltextTags`: Karten, deren Schlagworte der Stand ändert (ID, Schlagworte danach) – der Tag-Präfix im Volltext folgt ihnen im selben
+    /// Schritt (sonst fände die Suche nach dem Widerrufen noch das alte Schlagwort, und ein anderer Schreibaufruf könnte dazwischenkommen).
+    @discardableResult
     func ersetzeInhalt(board: Int, eintraege: [Eintrag], ordner: [Ordner],
-                       notizen: [Notiz], verbindungen: [Verbindung], rahmen: [Rahmen]) {
-        db.inTransaktion {
+                       notizen: [Notiz], verbindungen: [Verbindung], rahmen: [Rahmen], volltextTags: [(Int, String)] = []) -> Bool {
+        // Zuerst der Volltext: `setzeTags` liest die alten Schlagworte aus `eintrag`, um den alten Präfix zu finden – danach überschreibt die Transaktion die Spalte.
+        for (id, t) in volltextTags { setzeTags(id, t) }
+        return db.inTransaktion {
             loescheFehlende("rahmen", board: board, ids: rahmen.map { $0.id })
             for r in rahmen {
                 db.schreibe("INSERT OR IGNORE INTO rahmen(id,board_id,name) VALUES(?,?,?)",
@@ -582,6 +656,7 @@ actor Ablage {
             for e in eintraege {
                 db.schreibe("INSERT OR IGNORE INTO eintrag(id,board_id,pfad,name,endung,kategorie) VALUES(?,?,?,?,?,?)",
                             [.ganz(e.id), .ganz(board), .text(e.pfad), .text(e.name), .text(e.endung), .text(e.kategorie.rawValue)])
+                if loeschMerker[e.id] != nil, db.lies("SELECT changes()", [], { $0.ganz(0) }).first == 1 { stelleMerkerWiederHer(e.id) }   // nur eine neu eingefügte Karte
                 db.schreibe("""
                     UPDATE eintrag SET pfad=?,name=?,endung=?,kategorie=?,groesse=?,x=?,y=?,breite=?,hoehe=?,vorschau=?,idml_quelle=?,zustand=?,ordner_id=?,kommentar=?,tags=?,lesezeichen=?,farbe=?,farbhex=?,symbol=? WHERE id=?
                 """, [.text(e.pfad), .text(e.name), .text(e.endung), .text(e.kategorie.rawValue),
@@ -622,7 +697,30 @@ actor Ablage {
         }
     }
 
+    /// Merkt Zeiten und abgelehnte Tags der Karten, die `bedingung` (auf `eintrag`) gleich löscht; siehe `loeschMerker`.
+    private func merkeVorDemLoeschen(_ bedingung: String) {
+        let hatTags = !db.lies("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tag_vorschlag'", [], { $0.ganz(0) }).isEmpty
+        for z in db.lies("SELECT id,erstellt,datei_geaendert FROM eintrag WHERE \(bedingung)", [], { ($0.ganz(0), $0.komma(1), $0.komma(2)) }) {
+            let ab = hatTags ? db.lies("SELECT tag FROM tag_vorschlag WHERE eintrag_id=? AND abgelehnt=1", [.ganz(z.0)], { $0.text(0) }) : []
+            if loeschMerker.updateValue((z.1, z.2, ab), forKey: z.0) == nil { loeschMerkerReihe.append(z.0) }
+        }
+        while loeschMerkerReihe.count > Ablage.merkerMax { loeschMerker[loeschMerkerReihe.removeFirst()] = nil }
+    }
+
+    /// Setzt die gemerkten Werte einer eben wieder eingefügten Karte (nur wo noch nichts steht). shortcut: scheitert danach die Transaktion,
+    /// ist der Merker verbraucht und das nächste Undo bringt die Zeiten nicht mehr zurück; nur ein Schönheitsfehler, die Karte selbst bleibt.
+    private func stelleMerkerWiederHer(_ id: Int) {
+        guard let m = loeschMerker.removeValue(forKey: id) else { return }
+        loeschMerkerReihe.removeAll { $0 == id }
+        db.schreibe("UPDATE eintrag SET erstellt=?,datei_geaendert=? WHERE id=? AND erstellt=0 AND datei_geaendert=0", [.komma(m.erstellt), .komma(m.geaendert), .ganz(id)])
+        for t in m.abgelehnt {
+            db.schreibe("INSERT OR IGNORE INTO tag_vorschlag(eintrag_id,tag,score,quelle,abgelehnt,stand) VALUES(?,?,0,'abgelehnt',1,?)",
+                        [.ganz(id), .text(t), .komma(Date().timeIntervalSince1970)])
+        }
+    }
+
     private func loescheFehlende(_ tabelle: String, board: Int, ids: [Int]) {
+        if tabelle == "eintrag" { merkeVorDemLoeschen(ids.isEmpty ? "board_id=\(board)" : "board_id=\(board) AND id NOT IN (\(ids.map(String.init).joined(separator: ",")))") }
         if ids.isEmpty {
             db.schreibe("DELETE FROM \(tabelle) WHERE board_id=?", [.ganz(board)])
         } else {
@@ -645,7 +743,9 @@ actor Ablage {
         db.schreibe("UPDATE ordner SET name=? WHERE id=?", [.text(name), .ganz(id)])
     }
 
-    func loescheOrdner(_ id: Int) {
+    /// `false` = nichts gelöscht (Transaktion gescheitert und zurückgerollt).
+    @discardableResult
+    func loescheOrdner(_ id: Int) -> Bool {
         db.inTransaktion {
             db.schreibe("UPDATE eintrag SET ordner_id=NULL WHERE ordner_id=?", [.ganz(id)])
             db.schreibe("UPDATE notiz SET ordner_id=NULL WHERE ordner_id=?", [.ganz(id)])
@@ -673,7 +773,9 @@ actor Ablage {
         """, [.ganz(board), .text(name), .komma(x), .komma(y), .komma(breite), .komma(hoehe),
               .ganz(farbe), .ganz(reihenfolge), .komma(Date().timeIntervalSince1970)])
         guard ok else { return nil }
-        return Rahmen(id: db.letzteID, name: name, x: x, y: y, breite: breite, hoehe: hoehe,
+        let id = db.letzteID
+        Sammlungen.legeNeuVergebeneZieleStill(db: db, bereiche: [id])
+        return Rahmen(id: id, name: name, x: x, y: y, breite: breite, hoehe: hoehe,
                       farbe: farbe, reihenfolge: reihenfolge)
     }
 
@@ -701,7 +803,9 @@ actor Ablage {
 
     func neuesBoard(name: String) -> Int {
         db.schreibe("INSERT INTO board(name) VALUES(?)", [.text(name)])
-        return db.letzteID
+        let id = db.letzteID
+        Sammlungen.legeNeuVergebeneZieleStill(db: db, leinwaende: [id])
+        return id
     }
 
     func benenneBoard(_ id: Int, name: String) {
@@ -709,14 +813,16 @@ actor Ablage {
     }
 
     /// Dupliziert eine ganze Leinwand (inkl. Mappen, Karten, Notizen, Bereiche,
-    /// Verbindungen, Volltext) in ein neues Board – mit sauberer ID-Neuzuordnung.
+    /// Verbindungen, Volltext) in ein neues Board – mit sauberer ID-Neuzuordnung. Scheitert die Transaktion (zurückgerollt, es
+    /// entsteht nichts), kommt `quelle` zurück: Die Oberfläche bleibt auf einer Leinwand, die es gibt.
     func dupliziereBoard(_ quelle: Int, name: String) -> Int {
         var neu = 0
+        var rahmenNeu: [Int] = []
         var ordnerMap: [Int: Int] = [:]
         var eintragMap: [Int: Int] = [:]
         var notizMap: [Int: Int] = [:]
         let jetzt = Date().timeIntervalSince1970
-        db.inTransaktion {
+        let ok = db.inTransaktion {
             db.schreibe("INSERT INTO board(name) VALUES(?)", [.text(name)])
             neu = db.letzteID
             let k = kamera(board: quelle)
@@ -776,7 +882,9 @@ actor Ablage {
                     VALUES(?,?,?,?,?,?,?,?,?)
                 """, [.ganz(neu), .text(r.name), .komma(r.x), .komma(r.y), .komma(r.breite), .komma(r.hoehe),
                       .ganz(r.farbe), .ganz(r.reihenfolge), .komma(jetzt)])
+                rahmenNeu.append(db.letzteID)
             }
+            Sammlungen.legeNeuVergebeneZieleStill(db: db, leinwaende: [neu], mappen: Array(ordnerMap.values), bereiche: rahmenNeu)
 
             func neuID(_ art: Int, _ id: Int) -> Int? {
                 switch art { case 0: return eintragMap[id]; case 1: return notizMap[id]
@@ -789,16 +897,16 @@ actor Ablage {
                             [.ganz(neu), .ganz(v.von.art), .ganz(a), .ganz(v.nach.art), .ganz(b), .text(v.label)])
             }
         }
-        return neu
+        return ok ? neu : quelle
     }
 
     /// Löscht eine Leinwand samt Ordnern/Referenzen. Gibt die Vorschau-Dateinamen
-    /// zurück, damit der Aufrufer die Thumbnails aufräumen kann. Originaldateien
-    /// werden nie angefasst.
+    /// zurück, damit der Aufrufer die Thumbnails aufräumen kann (leer, wenn nichts gelöscht wurde: Transaktion gescheitert und
+    /// zurückgerollt). Originaldateien werden nie angefasst.
     func loescheBoard(_ id: Int) -> [String] {
         let vorschauen = db.lies("SELECT vorschau FROM eintrag WHERE board_id=? AND vorschau IS NOT NULL",
                                  [.ganz(id)]) { $0.text(0) }
-        db.inTransaktion {
+        let ok = db.inTransaktion {
             let ids = db.lies("SELECT id FROM eintrag WHERE board_id=?", [.ganz(id)]) { $0.ganz(0) }
             for e in ids { db.schreibe("DELETE FROM volltext WHERE rowid=?", [.ganz(e)]) }
             db.schreibe("DELETE FROM ordner WHERE board_id=?", [.ganz(id)])
@@ -806,7 +914,7 @@ actor Ablage {
             db.schreibe("DELETE FROM eintrag WHERE board_id=?", [.ganz(id)])
             db.schreibe("DELETE FROM board WHERE id=?", [.ganz(id)])
         }
-        return vorschauen
+        return ok ? vorschauen : []
     }
 
     /// Alle Inhalte eines Boards in EINEM Akteur-Aufruf (statt sechs) – spart die

@@ -9,6 +9,8 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 Überblick über verstreute Projektdateien, der die Originale an ihrem Ort belässt.
 
 > Rein lokal. Kein Konto, kein Server, keine Telemetrie. Alles bleibt auf dem Mac.
+>
+> **Neu in 1.3:** neue Oberfläche, Sammlungen, Aktivität und Versionen, Präsentation, HTML-Paket, Sync-Schutz, auf Wunsch Bedeutungssuche, Vorschläge und Spotlight – siehe [Änderungsprotokoll](#änderungsprotokoll).
 
 <p align="center"><img src="docs/screenshot.png" alt="Fundus – Beispielansicht der Leinwand" width="900"></p>
 
@@ -31,6 +33,13 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 - Volltextsuche über Name **und** Inhalt (FTS5): PDF-Text, OCR, IDML, SVG-Text, Ordnerinhalte, Tags.
 - **⌘K-Schnellsuche** über **alle Leinwände** hinweg – springt direkt zum Treffer.
 - **Schlagworte (Tags)** je Karte, als Filter anklickbar.
+- **Sammlungen** (Seitenleiste, ⌘1 bis ⌘3): gespeicherte Abfragen über alle Leinwände, etwa „Tag *kunde*, nicht in einer Mappe, länger als ein Jahr unberührt“. Sieben Vorlagen liegen bei; eigene lassen sich anlegen und löschen (mit Rückfrage).
+- **Aktivität und Versionen**: Karten nach Datum sortiert (Heute, Gestern, Diese Woche, Letzte Woche, Dieser Monat, Älter) und Fassungen wie `v1`, `v2`, `final` eines Dokuments auf einen Blick.
+- **Bedeutungssuche** *(Opt-in, aus)*: findet Karten mit ähnlicher Bedeutung, auch wenn das Suchwort nicht darin steht. Rechnet nur auf dem Mac.
+
+**Vorschläge** *(Opt-in, aus)*
+
+- Schlagworte aus Text und Bild, eine Kurzbeschreibung und Farben je Karte als **Vorschlag**, den du übernimmst oder verwirfst; nichts wird ungefragt geschrieben. Die Kurzbeschreibung per Sprachmodell des Systems gibt es nur ab **macOS 26** mit Apple Intelligence. Einstellungen → „Intelligenz & Datenschutz“.
 
 **Ordnen**
 
@@ -43,15 +52,21 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 - **Datei-Lesezeichen** heilen verschobene/umbenannte Dateien automatisch.
 - **Gesundheits-Check**: fehlende Dateien, tote Web-Links und Dubletten auf einen Blick.
 - **Automatische Sicherung** der Datenbank auf ein externes oder Netzlaufwerk (alle 2 Tage; zusätzlich wöchentlich ein großes Backup inkl. Vorschauen).
+- **Sync-Schutz** für Bibliotheken in einem Cloud-Ordner: Fundus warnt bei Konfliktkopien, ersetzten oder geänderten Dateien, störenden Nebendateien und einer Bibliothek, die laut Sperrdatei schon auf einem anderen Mac offen ist. Es **gleicht nichts ab** (siehe „Datenhaltung“).
+- **Widerrufen und Wiederholen** (⌘Z, ⇧⌘Z, bis zu 80 Schritte je Leinwand); Löschen einer Leinwand oder Sammlung fragt vorher nach.
 
 **Teilen**
 
 - Karte per Drag in den **Finder** oder andere Apps ziehen.
 - Leinwand als **PNG/PDF** exportieren, als **Paket** (Dateien + Manifest) weitergeben oder **drucken**.
+- **HTML-Paket** (Datei → Exportieren → Als HTML-Paket): ein Ordner mit Betrachter (Verschieben, Zoomen, Suche, Präsentation), der in jedem Browser ohne Fundus läuft. Kommentare sind nur auf Wunsch dabei.
+- **Präsentation** (⌘⌥P, ab dem gewählten Bereich ⇧⌘⌥P): Die Bereiche einer Leinwand werden Folien im Vollbild, mit Pfeiltasten, Zahl + ↩, „B“ für schwarz und „?“ für alle Tasten.
+- **Spotlight und Kurzbefehle** *(Opt-in, aus)*: Karten und Leinwände in der Spotlight-Suche; Aktionen für die Kurzbefehle-App und Siri. Einstellungen → „Spotlight & Kurzbefehle“.
 
 **Ansicht**
 
 - Mehrere **Leinwände** als Reiter, **Mini-Karte** zur Navigation, **Hell/Dunkel**-Umschalter, ⌘-Scroll-Zoom, frei belegbare **Tastaturbefehle**.
+- Neue **Oberfläche** (1.3): schwebende Leisten, Werkzeug-Dock, einklappbare Seitenleiste (Control-⌘-S), alles in Hell und Dunkel; ab macOS 26 mit Liquid Glass.
 
 ---
 
@@ -60,10 +75,16 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 Fertige App: die neueste `Fundus-<Version>.dmg` von der
 [**Releases-Seite**](https://github.com/danielwbittner-hub/Fundus/releases/latest) laden, öffnen,
 **Fundus** in den Programme-Ordner ziehen, starten. Beim ersten Start einen **Datenbank-Ordner** wählen – gern in einer Cloud (Nextcloud,
-iCloud Drive …), damit die Sammlung eine Neuinstallation übersteht. Dort legt Fundus `Fundus.db`
+iCloud Drive …), damit die Bibliothek eine Neuinstallation übersteht. Dort legt Fundus `Fundus.db`
 samt Vorschau-Ordnern an; die Originaldateien bleiben, wo sie sind.
 
-**Voraussetzung: macOS 14 (Sonoma) oder neuer.**
+**Voraussetzung: macOS 14 (Sonoma) oder neuer.** Einzelne Funktionen brauchen mehr: die KI-Kurzbeschreibung
+(macOS 26 mit Apple Intelligence) und das Liquid-Glass-Aussehen (macOS 26); ohne sie läuft alles andere gleich.
+Gebaut und geprüft wurde auf Apple Silicon unter macOS 27; **macOS 14/15 und Intel sind ungeprüft**.
+
+**Update von 1.2:** Beim ersten Öffnen einer Bibliothek legt Fundus 1.3 einmalig die Kopie `Fundus.db.vor-1.3` daneben
+(zum Zurückgehen; 1.2 öffnet die Datei weiter und ignoriert die neuen Tabellen). Beim ersten Start
+zeigt „Neu in FUNDUS 1.3“ das Wichtigste; später unter Hilfe → „Neu in FUNDUS 1.3“.
 
 ### Erster Start – Gatekeeper
 
@@ -140,8 +161,14 @@ aus dem System (inkl. SQLite). Grober Aufbau unter `Fundus/`:
 
 **Datenhaltung.** Eine SQLite-Datei mit FTS5-Volltextindex. Alle Zugriffe laufen über den Akteur
 `Ablage` (thread-sicher); schwere Arbeit (Vorschau, OCR, Dateiprüfung) läuft gedrosselt im
-Hintergrund. WAL-Modus; vor Backup/Beenden wird per `wal_checkpoint(TRUNCATE)` eine konsistente
-Einzeldatei geschrieben (Cloud-freundlich). **Nicht an zwei Rechnern gleichzeitig öffnen.**
+Hintergrund. Journal-Modus je nach Ordner (WAL lokal, DELETE ohne Nebendateien in Cloud-Ordnern);
+Sicherungen entstehen als in sich vollständige Einzeldatei per `VACUUM INTO` (Cloud-freundlich).
+**Nicht an zwei Rechnern gleichzeitig öffnen.**
+
+**Sync-Hinweise.** Fundus bleibt eine einzelne Datenbankdatei und führt **keine** Änderungen zweier Macs zusammen.
+Liegt die Bibliothek in iCloud, Nextcloud, Dropbox oder OneDrive: nie auf zwei Macs gleichzeitig öffnen, und
+**beide Macs auf Fundus 1.3** bringen, weil 1.2 weder Sperrdatei noch Warnungen kennt und die Datei bei jedem Öffnen zurück auf den WAL-Modus stellt (1.3 wählt den Modus nach dem Ordner). Die Sperrdatei ist nur ein
+Hinweis, keine Sperre (Sync-Verzögerung, schlafender Mac). Nicht gegen echte Dienste geprüft, nur mit Testordnern nachgestellt.
 
 **Referenz statt Kopie.** Dateien werden per absolutem Pfad referenziert; zusätzlich wird ein
 Security-Scoped Bookmark gespeichert, damit Referenzen Verschieben/Umbenennen überstehen.
@@ -150,10 +177,13 @@ Security-Scoped Bookmark gespeichert, damit Referenzen Verschieben/Umbenennen ü
 
 ## Datenschutz & Sicherheit
 
-- **Rein lokal**: kein Konto, kein Server, keine Analyse/Telemetrie.
+- **Rein lokal**: kein Konto, kein Server, keine Analyse/Telemetrie. **Auch die neuen Funktionen von 1.3 schicken nichts aus dem Mac**: Bedeutungssuche und Vorschläge rechnen mit Systemfunktionen auf dem Gerät, die Kurzbeschreibung mit dem Sprachmodell des Systems (macOS 26), die Präsentation und das HTML-Paket sind lokale Dateien.
+- **Opt-in standardmäßig aus**: Bedeutungssuche, Vorschläge, Spotlight und Kurzbefehle laufen erst, wenn du sie in den Einstellungen einschaltest; dort steht, was sie speichern oder an Spotlight übergeben. Die dabei entstandenen Daten löschen die Knöpfe „… löschen“ in denselben Einstellungen (Spotlight: Ausschalten entfernt die Einträge).
+- Ein **HTML-Paket** enthält Kopien der gewählten Dateien: wer es weitergibt, gibt diese Dateien weiter. Die Datenbank selbst und Kommentare (außer auf Wunsch) kommen nie hinein.
 - **Netzzugriff nur** beim Hinterlegen eines Website-Links bzw. beim Gesundheits-Check – und nur auf die **vom Nutzer eingegebene Adresse** (nur `http`/`https`), mit **generischem User-Agent** ohne persönliche Daten und begrenzter Download-Größe.
 - Externe Prozesse (`unzip`, InDesign-Export) laufen mit **Zeitlimit**; Datei-Parser mit **Größengrenzen** (Schutz gegen aufgeblähte/kaputte Dateien).
 - Backups kopieren ausschließlich die Datenbank und Vorschauen an den selbst gewählten Zielort.
+- Die **Sperrdatei** `Fundus.lock` im Bibliotheksordner (nur bei geöffneter Bibliothek) enthält Computername, Geräte-Kennung (Hash), Prozessnummer, Version und Zeitstempel, **keinen Kontonamen**. Liegt die Bibliothek in einem geteilten Sync-Ordner, sehen andere diesen Computernamen.
 
 ---
 
@@ -176,11 +206,31 @@ Mac eine Vorschau (QuickLook-abhängig); dann zeigt Fundus ein Typ-Symbol.
 | Neue Leinwand                                   | ⌘N                        |
 | Alles einpassen / Zoom zurücksetzen             | ⌘0 / ⇧⌘0                  |
 | Exportieren (Bild/PDF) / Drucken                | ⌘E / ⇧⌘E / ⌘P             |
+| Bereiche / Sammlungen / Aktivität (Seitenleiste)| ⌘1 / ⌘2 / ⌘3              |
+| Seitenleiste ein-/ausklappen                    | ⌃⌘S                       |
+| Präsentation starten / ab gewähltem Bereich     | ⌘⌥P / ⇧⌘⌥P                |
+| Widerrufen / Wiederholen                        | ⌘Z / ⇧⌘Z                  |
 | Gesundheits-Check / Tastaturbefehle             | ⇧⌘J / ⌘/                  |
 
 **Maus & Trackpad:** Leinwand schwenken = **Leertaste halten + ziehen**, Bereich verschieben =
 **⌥ halten + ziehen**, Zoomen = **⌘ + Scrollrad**, Mehrfachauswahl = **⇧-Klick** oder auf leerer
 Fläche ziehen, Schnellvorschau = **Leertaste** antippen.
+
+---
+
+## Änderungsprotokoll
+
+**1.3**
+
+- Neue Oberfläche in Hell und Dunkel; Hilfe und Tastaturübersicht um alle neuen Funktionen erweitert, einmalige Seite „Neu in FUNDUS 1.3“.
+- Sammlungen (gespeicherte Abfragen), Aktivität und Versionserkennung; Seitenleiste mit ⌘1 bis ⌘3.
+- Präsentation der Bereiche im Vollbild; HTML-Paket mit Betrachter für den Browser.
+- Sync-Schutz (Konfliktkopien, ersetzte Dateien, Sperrdatei als Hinweis), einmalige Kopie `Fundus.db.vor-1.3`, Vorab-Sicherung vor der Umstellung.
+- Opt-in, standardmäßig aus: Bedeutungssuche, Schlagwort-, Farb- und Kurzbeschreibungs-Vorschläge, Spotlight und Kurzbefehle.
+- Widerrufen und Wiederholen für Änderungen am Inhalt einer Leinwand (Karten, Mappen, Textfelder, Verbindungen, Bereiche, Schlagworte, Kommentare); Abdeckung und Lücken in `docs/UNDO-AUDIT.md`.
+- Stand, Grenzen und offene Punkte: [`docs/ENTWICKLUNGSSTAND-1.3.md`](docs/ENTWICKLUNGSSTAND-1.3.md).
+
+**1.2** und früher: siehe die Release-Seite auf GitHub.
 
 ---
 

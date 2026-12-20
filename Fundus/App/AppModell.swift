@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 /// Hält den Zustand der App zusammen: Datenbank, Leinwände (Boards), Karten,
 /// Ordner-Container, Suche, Auswahl und Einstellungen. Haupt-Thread; die
@@ -27,14 +28,31 @@ final class AppModell: ObservableObject {
     @Published var aktivBoard = 1
     @Published var zielOrdner: Int? = nil   // Ordner, über dem gerade eine Karte schwebt
 
-    @Published var suchtext = "" { didSet { sucheAnstossen() } }
+    @Published var suchtext = "" { didSet { if !suchtext.isEmpty { hervorhebung = nil }; sucheAnstossen() } }
+    /// „Auf Leinwand hervorheben“ (Sammlungen): die übrigen Karten werden gedimmt – nur Darstellung. Schließt sich mit dem Textfilter aus
+    /// (eine Pille im Filter-Platz der Kontextzeile), endet mit Esc und beim Wechsel der Leinwand.
+    @Published var hervorhebung: Set<Int>? = nil { didSet { if hervorhebung != nil, !suchtext.isEmpty { suchtext = "" }; if hervorhebung == nil { hervorhebungAnderswo = 0 } } }
+    /// Treffer der hervorgehobenen Sammlung, die auf anderen Leinwänden liegen (die Pille nennt sie).
+    @Published var hervorhebungAnderswo = 0
+    /// Karten mit einer sicher erkannten neueren Fassung: Karten-ID → Name der aktuellen Fassung (Symbol auf der Karte).
+    @Published var neuereVersion: [Int: String] = [:]
+    @Published var sammlungEditor: SammlungsEntwurf? = nil
+    @Published var sammlungLoeschKandidat: Sammlung? = nil
+    /// Rückfrage vor „Leinwand löschen“: Das lässt sich nicht widerrufen (der Stapel gilt nur für die offene Leinwand und endet beim Wechsel).
+    @Published var leinwandLoeschKandidat: BoardInfo? = nil
+    /// Zustand der Seitenleisten-Abschnitte „Sammlungen“, „Aktivität“ und der Versionsgruppen (eigene Klasse: ändert nicht die ganze Leinwand).
+    private(set) lazy var sam: SammlungenModell = { let m = SammlungenModell(app: self); m.beobachte(); return m }()
     @Published var trefferIDs: Set<Int>? = nil
     @Published var symbolFilter: String? = nil   // nur Objekte mit diesem Symbol zeigen
 
     // ⌘K-Schnellsuche über alle Leinwände
     @Published var zeigePalette = false
-    @Published var paletteText = "" { didSet { paletteSucheAnstossen() } }
-    @Published var paletteTreffer: [GlobalTreffer] = []
+    /// Text und Treffer liegen in `paletteSuche` (eigenes Objekt, siehe `Kamera.swift`): Ein Anschlag meldet `app` nicht als geändert.
+    let paletteSuche = PaletteSuche()
+    var paletteText: String { get { paletteSuche.text } set { paletteSuche.text = newValue; paletteSucheAnstossen() } }
+    var paletteTreffer: [GlobalTreffer] { get { paletteSuche.treffer } set { paletteSuche.treffer = newValue } }
+    /// Abschnitt „Ähnliche Bedeutung“ unter den Treffern (leer, solange die Bedeutungssuche aus ist oder nichts findet).
+    var paletteBedeutung: [GlobalTreffer] { get { paletteSuche.bedeutung } set { paletteSuche.bedeutung = newValue } }
     private var palToken = 0
     private var nachLadenZentriere: Int? = nil   // Karte, die nach Board-Wechsel zentriert wird
     @Published var auswahl: Auswahl? = nil
@@ -44,12 +62,15 @@ final class AppModell: ObservableObject {
     @Published var fokusNotiz: Int? = nil             // neu erstellte Notiz → sofort in Bearbeitung
     @Published var notizFormat: NotizFormat? = nil    // Formatierungsbefehl an den aktiven Notiz-Editor
     @Published var notizBearbeiten: Int? = nil        // Notiz, die in den Bearbeiten-Modus soll
+    @Published var fokusSchlagwort: Int? = nil        // Karte, deren Schlagwort-Feld im Inspektor den Fokus bekommt
     @Published var kannUndo = false
     @Published var kannRedo = false
 
     @Published var zeigeKuerzel = false               // Tastaturbefehl-Übersicht
     @Published var zeigeHilfe = false                 // Hilfe/Anleitung (Menü „Hilfe")
     @Published var zeigeHaftung = false               // Haftungsausschluss beim ersten Start
+    @Published var zeigeNeu = false                   // „Neu in FUNDUS 1.3“ (einmalig nach dem Update, danach im Hilfe-Menü)
+    @Published var einstellungenZiel: String?         // Gruppe, zu der das Einstellungsfenster beim Öffnen scrollt (`EinstellungenView` leert es)
     @Published var zeigeReparatur = false             // Panel für defekte Verknüpfungen
     @Published var zeigeGesundheit = false            // Gesundheits-Check (Dubletten, tote Links, fehlende Dateien)
     @Published var gesundheit: GesundheitsBericht?    // Ergebnis des Checks
@@ -69,22 +90,72 @@ final class AppModell: ObservableObject {
     private var undoStack: [Schnappschuss] = []
     private var redoStack: [Schnappschuss] = []
     private var sammelt = false                       // unterdrückt verschachtelte Schnappschüsse
+    /// Die Leinwand, deren Inhalt `eintraege` & Co. gerade zeigen. Zwischen `wechsleBoard` und dem Ende des Ladens ist `aktivBoard` schon die
+    /// neue, der Stapel aber noch der alte: Ein Widerrufen würde dann den Inhalt der alten Leinwand in die neue schreiben.
+    private var geladenesBoard = 0
+    /// Notiz, für deren laufende Bearbeitung schon ein Widerrufen-Schritt angelegt ist (ein Schritt je Bearbeitung, nicht je Tastendruck).
+    private var notizTextSchritt: Int?
 
     @Published var dbOrt: URL?
     @Published var ocrAktiv: Bool
     @Published var bereit = false
+    /// Der Start läuft noch (Sammlung wird geöffnet): bis dahin zeigt die `Wurzel` nur den Grund, nicht die Begrüßung.
+    @Published private(set) var startet = true
     @Published var fehler: String?
+
+    // Sync-Schutz (Logik: Fundus/Logik/SyncSchutz, Anbindung: AppModell+SyncSchutz.swift). Die Zustände stehen hier, weil Erweiterungen
+    // keine gespeicherten Eigenschaften haben dürfen; sie werden nur von dort gesetzt.
+    /// Hinweise der geöffneten Sammlung, schwerste zuerst (Spiegel von `SyncSitzung.hinweise`).
+    @Published var syncHinweise: [SyncSchutz.Hinweis] = []
+    /// „Sync-Ordner: Nextcloud · Journal: DELETE“ (Einstellungen); leer ohne geöffnete Sammlung.
+    @Published var syncStatus = ""
+    /// Wie die Erkennung den Ort der Sammlung einschätzt (nil = keine Sammlung geöffnet).
+    @Published var syncBefund: SyncErkennung.Befund?
+    /// Was die Vorab-Sicherung beim Öffnen tat (nil = nichts zu melden); gilt für diese Sitzung.
+    @Published var vorabErgebnis: Vorabsicherung.Ergebnis?
+    /// Gibt es neben `Fundus.db` die Kopie `Fundus.db.vor-1.3`? Beim Öffnen ermittelt, nie im `body`.
+    @Published var vorabKopieDa = false
+    /// Banner-Zeilen, die der Nutzer in dieser Sitzung geschlossen hat (`SyncAnzeige.Meldung.schluessel`).
+    @Published var syncVerborgen: Set<String> = []
+    @Published var zeigeSyncDetails = false           // Sheet mit dem Volltext aller Hinweise
+    @Published var sperrFrage: SperrFrage?            // Rückfrage „Sammlung ist woanders geöffnet“ (Sheet in `Wurzel`)
+    /// Journal-Modus-Wahl (Einstellungen); wirkt ab dem nächsten Öffnen. Nur über `setzeJournalWahl` ändern (schreibt in die Einstellungen).
+    @Published var journalWahl = SyncSchutz.JournalWahl.gespeichert()
+    var sync: SyncSitzung?
+    var syncBeobachter: AnyCancellable?
+    var sperrAntwort: CheckedContinuation<SyncSchutz.Antwort, Never>?
+    /// `starteFallsMoeglich`/`waehleOrt` laufen: ein zweiter Aufruf (Spotlight, Einstellungen) kehrt sofort zurück.
+    private var oeffnetGerade = false
+    /// Sicherungen laufen nacheinander (regulär, dann Woche), nie gleichzeitig; hier die gerade angemeldeten Arten (gross ja/nein).
+    private var backupKette: Task<Void, Never>?
+    private var backupAngemeldet: Set<Bool> = []
 
     // Sicherung (externes/Netz-Laufwerk)
     @Published var backupOrt: URL?
     @Published var backupAktiv: Bool
     @Published var backupStatus: String?
 
-    @Published var zoom: Double = 1
-    @Published var schwenk: CGSize = .zero
+    /// Zoom und Schwenk liegen in `kamera` (eigenes Objekt, siehe `Kamera.swift`): Eine Kamerabewegung meldet `app` nicht als geändert.
+    let kamera = Kamera()
+    var zoom: Double { get { kamera.zoom } set { kamera.zoom = newValue } }
+    var schwenk: CGSize { get { kamera.schwenk } set { kamera.schwenk = newValue } }
     @Published var zeigeMiniKarte: Bool = UserDefaults.standard.object(forKey: "zeigeMiniKarte") as? Bool ?? true {
         didSet { UserDefaults.standard.set(zeigeMiniKarte, forKey: "zeigeMiniKarte") }
     }
+    /// Kopfleiste, Dock, Seitenleiste und Mini-Karte ein/aus – der eine Schalter der Präsentation (nicht gespeichert).
+    @Published var chromeSichtbar = true
+
+    // Präsentation (Vollbild). Logik: `Fundus/Logik/Praesentation`; Start, Ende und Tasten: `AppModell+Praesentation.swift`.
+    /// nil = es wird nicht präsentiert. Gesetzt nur von `startePraesentation` und `beendePraesentation`.
+    @Published var praesentation: Praesentation.Lenkung?
+    @Published var praesentationSchwarz = false     // „B“: Bild schwarz
+    @Published var praesentationHilfe = false       // „?“: Tastenübersicht
+    @Published var praesentationZahl = ""           // getippte Ziffern vor Return (Sprung zu einer Folie)
+    var praesentationMerker: PraesentationMerker?   // Stand vor der Präsentation; `beendePraesentation` stellt ihn her
+    var praesentationFahrt: Task<Void, Never>?      // laufende Kamerafahrt
+    var praesentationVollbild = PraesentationVollbild.keiner
+    /// Das Fenster der Leinwand (für Tastenmonitor und Vollbild).
+    let fensterBezug = FensterBezug()
 
     // Andocken / Ausrichten (Smart Guides)
     @Published var andocken: Bool = UserDefaults.standard.object(forKey: "andocken") as? Bool ?? true {
@@ -164,11 +235,11 @@ final class AppModell: ObservableObject {
         didSet { UserDefaults.standard.set(szH2, forKey: "szH2") } }
     @Published var szH3: Double = AppModell.gelesen("szH3", 19) {
         didSet { UserDefaults.standard.set(szH3, forKey: "szH3") } }
-    @Published var szOrdnerTitel: Double = AppModell.gelesen("szOrdnerTitel", 12.5) {
+    @Published var szOrdnerTitel: Double = AppModell.gelesen("szOrdnerTitel", 13) {
         didSet { UserDefaults.standard.set(szOrdnerTitel, forKey: "szOrdnerTitel") } }
-    @Published var szDateiname: Double = AppModell.gelesen("szDateiname", 12.5) {
+    @Published var szDateiname: Double = AppModell.gelesen("szDateiname", 13) {
         didSet { UserDefaults.standard.set(szDateiname, forKey: "szDateiname") } }
-    @Published var szOrdnerInhalt: Double = AppModell.gelesen("szOrdnerInhalt", 10.5) {
+    @Published var szOrdnerInhalt: Double = AppModell.gelesen("szOrdnerInhalt", 11) {
         didSet { UserDefaults.standard.set(szOrdnerInhalt, forKey: "szOrdnerInhalt") } }
 
     /// Schriftgröße eines Notiz-Stils (0=Text, 1=H2, 2=H1, 3=H3 – historische Nummern).
@@ -176,10 +247,16 @@ final class AppModell: ObservableObject {
         switch stil { case 3: return szH3; case 2: return szH1; case 1: return szH2; default: return szText }
     }
 
+    /// Kleinste Maße eines Notiz-Stils: Überschriften brauchen mehr Platz als Fließtext (der hat keine eigene Untergrenze). Gilt beim
+    /// Stilwechsel (das Blatt wächst mit) und als Untergrenze der Eck-Griffe.
+    func notizMinimum(_ stil: Int) -> (breite: Double, hoehe: Double) {
+        switch stil { case 2: return (240, 70); case 1: return (200, 54); case 3: return (180, 46); default: return (0, 0) }
+    }
+
     /// Alle Schriftgrößen auf die Standardwerte zurücksetzen.
     func schriftgroessenZuruecksetzen() {
         szText = 16; szH1 = 34; szH2 = 24; szH3 = 19
-        szOrdnerTitel = 12.5; szDateiname = 12.5; szOrdnerInhalt = 10.5
+        szOrdnerTitel = 13; szDateiname = 13; szOrdnerInhalt = 11
     }
 
     enum Erscheinung: String, CaseIterable, Identifiable {
@@ -217,7 +294,18 @@ final class AppModell: ObservableObject {
     /// Schnell zwischen hell und dunkel wechseln (Werkzeugleiste).
     func wechsleErscheinung() { erscheinung = istDunkel ? .hell : .dunkel }
 
-    private var ablage: Ablage?
+    private(set) var ablage: Ablage?
+    /// Bedeutungssuche der geöffneten Sammlung (eine je Sammlung; Opt-in, standardmäßig aus) – siehe `AppModell+Bedeutung.swift`.
+    var semantik: Bedeutungssuche?
+    /// Tag-Vorschläge, Kurzbeschreibungen und Farben der geöffneten Sammlung (Opt-in, standardmäßig aus) – siehe `AppModell+Tags.swift`.
+    var tags: Tagassistent?
+    /// Vorschläge, die der Nutzer in dieser Sitzung verworfen hat (Karten-ID → Tags): Spiegel der Ablehnungen in der Datenbank. Er steckt
+    /// im Schnappschuss, damit „Widerrufen“ sie wieder zulässt.
+    var verworfeneVorschlaege: [Int: Set<String>] = [:]
+    /// Rückfrage vor „Alle Vorschläge übernehmen“ (ab 6 Stück).
+    @Published var alleVorschlaegeFrage: VorschlagsFrage? = nil
+    /// Zustand von „Intelligenz & Datenschutz“ (eigenes Objekt: Fortschrittsmeldungen zeichnen die Leinwand nicht neu).
+    private(set) lazy var intelligenz = IntelligenzModell()
     private var sucheToken = 0
     /// Begrenzt gleichzeitige schwere Indizierungs-/Vorschau-Jobs (Massenimport).
     private let indexDrossel = AsyncDrossel(3)
@@ -237,7 +325,8 @@ final class AppModell: ObservableObject {
             backupOrt = URL(fileURLWithPath: bp, isDirectory: true)
         }
         // Haftungsausschluss nur beim allerersten Start zeigen.
-        if !d.bool(forKey: "haftungBestaetigt") { zeigeHaftung = true }
+        // Wer FUNDUS neu installiert, kennt keinen Stand davor: „Neu in …“ gäbe es für ihn nicht.
+        if !d.bool(forKey: "haftungBestaetigt") { zeigeHaftung = true; NeuInVersion.merke() }
         AppModell.shared = self
     }
 
@@ -293,15 +382,29 @@ final class AppModell: ObservableObject {
 
     // MARK: Datenbank öffnen / Ort wählen
 
+    /// Öffnet die gemerkte Sammlung. Mehrfach aufrufbar (Fenster-`.task`, Spotlight): läuft schon ein Öffnen oder ist die Sammlung offen,
+    /// kehrt ein weiterer Aufruf sofort zurück; nach „Abbrechen“ in der Sperr-Frage startet ein neuer Aufruf wieder.
     func starteFallsMoeglich() async {
+        guard !oeffnetGerade, !bereit else { return }
+        oeffnetGerade = true
+        defer { oeffnetGerade = false; startet = false }
+        #if DEBUG
+        await Entwicklung.vorStart(self)   // DEBUG-Hook: Testlauf vorbereiten (Sicherheitsprüfung, Demo-Bibliothek)
+        #endif
         guard let ort = dbOrt, FileManager.default.fileExists(atPath: ort.path) else { return }
-        await oeffne(ort: ort)
+        guard await oeffne(ort: ort) else { return }   // „Abbrechen“ in der Sperr-Frage: die Begrüßung bleibt, `fehler` sagt warum
+        #if DEBUG
+        Entwicklung.nachStart(self)        // DEBUG-Hook: Szenario, Bereit-Signal, Selbsttest
+        #endif
     }
 
+    /// Öffnet `ort` (Einstellungen, Begrüßung, Spotlight). Der gemerkte Ort (`dbOrt` in den Einstellungen) ändert sich erst, wenn die
+    /// Sammlung wirklich geöffnet wurde – bei „Abbrechen“ in der Sperr-Frage bleibt alles, wie es war.
     func waehleOrt(_ ort: URL) async {
-        UserDefaults.standard.set(ort.path, forKey: "dbOrt")
-        dbOrt = ort
-        await oeffne(ort: ort)
+        guard !oeffnetGerade else { return }
+        oeffnetGerade = true
+        defer { oeffnetGerade = false }
+        if await oeffne(ort: ort) { UserDefaults.standard.set(ort.path, forKey: "dbOrt") }
     }
 
     /// Neue Sammlung: den gewählten Ordner (am Ablageort mit gewähltem Namen) erst
@@ -316,11 +419,39 @@ final class AppModell: ObservableObject {
         await waehleOrt(ort)
     }
 
-    private func oeffne(ort: URL) async {
+    /// Prüft den Sync-Schutz, fragt bei einer fremden Sperre, schließt die bisherige Sammlung und öffnet `ort`. `false` NUR bei „Abbrechen“
+    /// in der Sperr-Frage (dann ist nichts geändert: bisherige Sammlung, ihre Sperre, `dbOrt` und Einstellungen bleiben); ein Öffnungsfehler
+    /// setzt wie bisher `fehler` und liefert `true`.
+    @discardableResult
+    private func oeffne(ort: URL) async -> Bool {
+        if praesentation != nil { beendePraesentation() }   // die Folien gehören zur bisherigen Bibliothek
+        // 1. Prüfen und entscheiden, solange die bisherige Sammlung noch offen ist (Dateizugriff abseits des Main-Threads).
+        let waechter = SperrdateiWaechter(ordner: ort), wahl = journalWahl
+        let entscheidung = await Task.detached { SyncSchutz.pruefeVorOeffnen(ordner: ort, waechter: waechter, wahl: wahl) }.value
+        let plan: SyncSchutz.Plan
+        switch entscheidung {
+        case .oeffnen(let p): plan = p
+        case .fragen(let frage, let trotzdem):
+            guard await frageNachSperre(frage) == .trotzdem else { meldeNichtGeoeffnet(); return false }
+            plan = trotzdem
+        }
+        // 2. Erst jetzt die bisherige Sammlung beenden: Spotlight abmelden (der Index bleibt), Pflegen anhalten, Leinwand speichern, Sperre löschen, Datenbank schließen.
+        SpotlightDienst.gemeinsam.sammlungGeschlossen()
+        if bereit { await stoppePflegen(); await sichereBeimBeenden() }
+        await beendeSync()
+        dbOrt = ort
         do {
             let db = ort.appendingPathComponent("Fundus.db")
-            let neu = try Ablage(dbURL: db)
+            // 3. Vorab-Sicherung über eine eigene, kurze Verbindung abseits des Main-Threads (große Dateien); `Ablage.init` findet danach nichts mehr zu tun.
+            let vorab = await Task.detached { () -> (ergebnis: Vorabsicherung.Ergebnis?, kopieDa: Bool) in
+                let e = Vorabsicherung.pruefeEigenstaendig(dbURL: db)
+                return (e, FileManager.default.fileExists(atPath: Vorabsicherung.ziel(fuer: db).path))
+            }.value
+            let neu = try Ablage(dbURL: db, journal: plan.journal)
             ablage = neu
+            neuereVersion = [:]; sam.zuruecksetzen()   // nichts von der bisherigen Bibliothek stehen lassen
+            await starteBedeutungssuche(fuer: neu)
+            await starteTagVorschlaege(fuer: neu)
             if let vo = vorschauOrdner {
                 try? FileManager.default.createDirectory(at: vo, withIntermediateDirectories: true)
             }
@@ -334,27 +465,37 @@ final class AppModell: ObservableObject {
             }
             boards = await neu.alleBoards()
             aktivBoard = boards.first?.id ?? 1
+            #if DEBUG
+            aktivBoard = Entwicklung.startBoard(boards) ?? aktivBoard   // DEBUG-Hook: -FundusBoard
+            #endif
             await ladeBoardInhalt()
             bereit = true
             fehler = nil
+            SpotlightDienst.gemeinsam.sammlungGeoeffnet(ablage: neu)   // Opt-in je Sammlung und Mac, Standard AUS: bei AUS geschieht nichts
+            await starteSync(ablage: neu, waechter: waechter, plan: plan, vorab: vorab.ergebnis ?? neu.vorabSicherung, kopieDa: vorab.kopieDa)
             pruefeSicherung()
+            return true
         } catch {
             fehler = "Datenbank ließ sich nicht öffnen: \(error.localizedDescription)"
             bereit = false
+            ablage = nil   // die bisherige ist geschlossen: nichts mehr an sie schicken
+            return true
         }
     }
 
     private func ladeBoardInhalt() async {
         guard let ablage else { return }
-        let b = await ablage.ladeBoard(aktivBoard)
+        let board = aktivBoard
+        let b = await ablage.ladeBoard(board)
+        geladenesBoard = board
         eintraege = b.eintraege
         ordnerListe = b.ordner
         notizen = b.notizen
         verbindungen = b.verbindungen
         rahmenListe = b.rahmen
-        zoom = b.zoom; schwenk = CGSize(width: b.schwenkX, height: b.schwenkY)
-        auswahl = nil; markierung = []
-        undoStack = []; redoStack = []; aktualisiereUndoFlags()
+        zoom = min(max(b.zoom, 0.25), 4); schwenk = CGSize(width: b.schwenkX, height: b.schwenkY)   // dieselben Grenzen wie beim Zoomen (ein gespeicherter Wert wie 0,04 ließe alles als Punkte stehen)
+        auswahl = nil; markierung = []; hervorhebung = nil
+        undoStack = []; redoStack = []; notizTextSchritt = nil; aktualisiereUndoFlags()
         pruefeVerknuepfungen()
         if let ziel = nachLadenZentriere {
             nachLadenZentriere = nil
@@ -364,8 +505,10 @@ final class AppModell: ObservableObject {
     }
 
     func beende() {
-        let a = ablage
-        Task { await a?.checkpoint() }
+        sync?.gibSperreFrei()   // synchron (≈ 1 ms): sonst bleibt „Fundus.lock“ liegen und der andere Mac fragt 90 s lang grundlos
+        let a = ablage, s = semantik, t = tags
+        // Die Pflegen (Bedeutung, Tag-Vorschläge) schreiben in dieselbe Datei: erst anhalten, dann den Checkpoint.
+        Task { await s?.stoppeSemantikPflege(); await t?.stoppeTagPflege(); await a?.checkpoint() }
     }
 
     /// Beim App-Beenden: aktuellen In-Memory-Stand der Leinwand autoritativ in die
@@ -373,9 +516,12 @@ final class AppModell: ObservableObject {
     /// Einzel-Writes verloren geht) und das WAL in die .db zurückschreiben.
     func sichereBeimBeenden() async {
         guard let ablage, bereit else { return }
-        await ablage.ersetzeInhalt(board: aktivBoard, eintraege: eintraege, ordner: ordnerListe,
-                                   notizen: notizen, verbindungen: verbindungen, rahmen: rahmenListe)
+        if await !ablage.ersetzeInhalt(board: aktivBoard, eintraege: eintraege, ordner: ordnerListe,
+                                       notizen: notizen, verbindungen: verbindungen, rahmen: rahmenListe) {
+            NSLog("FUNDUS: Beim Beenden ließ sich der Stand der Leinwand nicht vollständig speichern.")
+        }
         await ablage.checkpoint()
+        await beendeSync()   // Sperre löschen, Datenbank schließen: danach liegt nur noch Fundus.db im Ordner
     }
 
     // MARK: Sicherung (Backup)
@@ -418,8 +564,12 @@ final class AppModell: ObservableObject {
             backupStatus = "Kein Backup-Ziel gewählt."; return
         }
         let vo = vorschauOrdner, eo = erfasstOrdner
+        guard !backupAngemeldet.contains(gross) else { return }   // dieselbe Sicherung steht schon an (didBecomeActive feuert mehrfach)
+        backupAngemeldet.insert(gross)
         backupStatus = gross ? "Großes Backup läuft …" : "Backup läuft …"
-        Task {
+        let vorher = backupKette
+        backupKette = Task {
+            await vorher?.value   // nacheinander: regulär und Woche lesen sonst gleichzeitig dieselben Dateien
             await ablage?.checkpoint()   // WAL in die .db schreiben
             let ergebnis = await Task.detached {
                 Sicherung.sichere(quelle: quelle, ziel: ziel, gross: gross, vorschau: vo, erfasst: eo)
@@ -428,6 +578,7 @@ final class AppModell: ObservableObject {
                 UserDefaults.standard.set(Date(), forKey: gross ? "backupLetzteWoche" : "backupLetzte2Tage")
             }
             backupStatus = ergebnis.meldung
+            backupAngemeldet.remove(gross)
         }
     }
 
@@ -467,6 +618,18 @@ final class AppModell: ObservableObject {
         guard !sauber.isEmpty else { return }
         if let i = boards.firstIndex(where: { $0.id == id }) { boards[i].name = sauber }
         Task { await ablage.benenneBoard(id, name: sauber) }
+    }
+
+    /// Kontextmenü „Leinwand löschen“: erst Rückfrage (Alert in `HauptAnsicht`), dann `bestaetigeLeinwandLoeschen`.
+    func frageLeinwandLoeschen(_ id: Int) {
+        guard boards.count > 1, let b = boards.first(where: { $0.id == id }) else { return }
+        leinwandLoeschKandidat = b
+    }
+
+    func bestaetigeLeinwandLoeschen() {
+        guard let b = leinwandLoeschKandidat else { return }
+        leinwandLoeschKandidat = nil
+        loescheLeinwand(b.id)
     }
 
     func loescheLeinwand(_ id: Int) {
@@ -769,11 +932,11 @@ final class AppModell: ObservableObject {
     /// Eingang vom System-Dienst „An Fundus senden" – in die Mitte der sichtbaren
     /// Leinwand legen und darauf aufmerksam machen.
     func empfangeVonDienst(_ pb: NSPasteboard) {
-        guard bereit else { return }
+        guard bereit, praesentation == nil else { return }   // während der Präsentation ändert nichts die Leinwand
         let mitte = CGPoint(x: (leinwandGroesse.width / 2 - schwenk.width) / zoom,
                             y: (leinwandGroesse.height / 2 - schwenk.height) / zoom)
         if verarbeitePasteboard(pb, an: mitte) {
-            exportMeldung = "An Fundus gesendet."
+            exportMeldung = "An FUNDUS gesendet."
         }
     }
 
@@ -811,11 +974,16 @@ final class AppModell: ObservableObject {
 
     private func anreichern(_ e: Eintrag, ocr: Bool) {
         guard let ablage else { return }
+        let semantik = self.semantik   // die Bedeutungsdaten der Karte folgen dem Text – NACH `setzeInhalt` und außerhalb der Drossel (≈ 30 ms)
+        let tags = self.tags           // ebenso die Tag-Vorschläge (Weblinks und externe Ordner schließt der Dienst selbst aus: nur der Dateipfad ruft ihn)
         let tagText = e.tags.isEmpty ? "" : e.tags + "\n"
         // Weblink: Titel + Adresse + Kommentar durchsuchbar machen (kein Dateizugriff).
         if e.kategorie == .weblink {
             let text = "\(tagText)\(e.name)\n\(e.pfad)\n\(e.kommentar)"
-            Task.detached(priority: .utility) { await ablage.setzeInhalt(e.id, name: e.name, inhalt: text) }
+            Task.detached(priority: .utility) {
+                await ablage.setzeInhalt(e.id, name: e.name, inhalt: text)
+                await semantik?.aktualisiere(karte: e.id)
+            }
             return
         }
         // Externer Ordner: Dateinamen rekursiv indexieren (Suche findet ihn über den Inhalt).
@@ -825,6 +993,7 @@ final class AppModell: ObservableObject {
                     let text = tagText + OrdnerInhalt.indexText(e.url)
                     await ablage.setzeInhalt(e.id, name: e.name, inhalt: text)
                 }
+                await semantik?.aktualisiere(karte: e.id)
             }
             return
         }
@@ -839,6 +1008,9 @@ final class AppModell: ObservableObject {
                                                          idmlQuelle: e.idmlQuelle, ocr: ocr)
                 await ablage.setzeInhalt(e.id, name: e.name, inhalt: text)
             }
+            await semantik?.aktualisiere(karte: e.id)
+            await tags?.aktualisiere(karte: e.id)
+            await tags?.starteTagPflege()   // die KI-Stufe gehört in die Hintergrundanalyse: neue oder geänderte Karten werden dort nachgeholt (ohne Stufe: tut nichts)
         }
     }
 
@@ -974,7 +1146,7 @@ final class AppModell: ObservableObject {
         guard let ablage else { return }
         let sauber = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sauber.isEmpty else { return }
-        if let oi = ordnerListe.firstIndex(where: { $0.id == id }) { ordnerListe[oi].name = sauber }
+        if let oi = ordnerListe.firstIndex(where: { $0.id == id }), ordnerListe[oi].name != sauber { merke(); ordnerListe[oi].name = sauber }
         Task { await ablage.benenneOrdner(id, name: sauber) }
     }
 
@@ -987,7 +1159,7 @@ final class AppModell: ObservableObject {
         for i in eintraege.indices where eintraege[i].ordnerID == id { eintraege[i].ordnerID = nil }
         for i in notizen.indices where notizen[i].ordnerID == id { notizen[i].ordnerID = nil }
         if auswahl == .ordner(id) { auswahl = nil }
-        Task { await ablage.loescheOrdner(id) }
+        Task { if await !ablage.loescheOrdner(id) { exportMeldung = "Die Mappe ließ sich nicht aus der Bibliothek löschen." } }
     }
 
     func mitgliederZahl(_ id: Int) -> Int { eintraege.filter { $0.ordnerID == id }.count }
@@ -1063,10 +1235,21 @@ final class AppModell: ObservableObject {
         guard let oid = n.ordnerID else { return false }
         return ordnerListe.first(where: { $0.id == oid })?.eingeklappt ?? false
     }
+    /// Schreibt den Text einer Notiz (bei jedem Tastendruck im Editor). Die erste Änderung einer Bearbeitung legt einen Widerrufen-Schritt an
+    /// (Zustand davor), die weiteren nicht; `beendeNotizText` schließt die Bearbeitung ab.
     func setzeNotizText(_ id: Int, _ text: String) {
         guard let ablage else { return }
-        if let i = notizen.firstIndex(where: { $0.id == id }) { notizen[i].text = text }
+        if let i = notizen.firstIndex(where: { $0.id == id }) {
+            if notizen[i].text != text, notizTextSchritt != id { merke(); notizTextSchritt = id }
+            notizen[i].text = text
+        }
         Task { await ablage.setzeNotizText(id, text) }
+    }
+    func beendeNotizText() {
+        defer { notizTextSchritt = nil }
+        guard notizTextSchritt != nil, undoStack.last == aktuell() else { return }   // im Editor alles zurückgenommen: kein leerer Schritt
+        undoStack.removeLast()
+        aktualisiereUndoFlags()
     }
 
     /// Ein einzelnes Element aus einem referenzierten Finder-Ordner öffnen
@@ -1112,11 +1295,13 @@ final class AppModell: ObservableObject {
     }
     func setzeNotizGroesse(_ id: Int, _ groesse: Double) {
         guard let ablage else { return }
+        merke()
         if let i = notizen.firstIndex(where: { $0.id == id }) { notizen[i].groesse = groesse }
         Task { await ablage.setzeNotizGroesse(id, groesse) }
     }
     func setzeNotizFarbe(_ id: Int, _ farbe: Int) {
         guard let ablage else { return }
+        merke()
         if let i = notizen.firstIndex(where: { $0.id == id }) { notizen[i].farbe = farbe }
         Task { await ablage.setzeNotizFarbe(id, farbe) }
     }
@@ -1125,9 +1310,7 @@ final class AppModell: ObservableObject {
         merke()
         notizen[i].stil = stil
         // Höhe/Breite mitwachsen lassen, damit die Überschrift nicht abschneidet.
-        // (stil: 0=Text, 1=H2, 2=H1, 3=H3)
-        let minH: Double = stil == 2 ? 70 : (stil == 1 ? 54 : (stil == 3 ? 46 : 0))
-        let minB: Double = stil == 2 ? 240 : (stil == 1 ? 200 : (stil == 3 ? 180 : 0))
+        let (minB, minH) = notizMinimum(stil)
         var rahmenGeaendert = false
         if notizen[i].hoehe < minH { notizen[i].hoehe = minH; rahmenGeaendert = true }
         if notizen[i].breite < minB { notizen[i].breite = minB; rahmenGeaendert = true }
@@ -1138,6 +1321,16 @@ final class AppModell: ObservableObject {
                 await ablage.setzeNotizRahmen(id, x: n.x, y: n.y, breite: n.breite, hoehe: n.hoehe)
             }
         }
+    }
+    /// Nach dem Bearbeiten: reicht die Höhe nicht für den Text, wächst das Blatt (es schrumpft nie, höchstens bis 600 pt – ein eingefügter
+    /// Artikel soll kein Riesenblatt machen; darüber schneidet das Blatt ab, der Eck-Griff zieht es höher). Wie beim Stilwechsel bleibt die
+    /// Zuordnung zu einer Mappe unberührt; ein eigener Undo-Schritt entsteht nicht (die Höhe folgt dem Text).
+    func wachseNotiz(_ id: Int, auf hoehe: Double) {
+        let ziel = min(hoehe, 600).rounded(.up)
+        guard let ablage, let i = notizen.firstIndex(where: { $0.id == id }), notizen[i].hoehe < ziel else { return }
+        notizen[i].hoehe = ziel
+        let n = notizen[i]
+        Task { await ablage.setzeNotizRahmen(id, x: n.x, y: n.y, breite: n.breite, hoehe: n.hoehe) }
     }
     func setzeNotizFarbhex(_ id: Int, _ hex: String?) {
         guard let ablage else { return }
@@ -1171,11 +1364,12 @@ final class AppModell: ObservableObject {
 
     private func aktuell() -> Schnappschuss {
         Schnappschuss(eintraege: eintraege, ordner: ordnerListe, notizen: notizen,
-                      verbindungen: verbindungen, rahmen: rahmenListe)
+                      verbindungen: verbindungen, rahmen: rahmenListe, verworfen: verworfeneVorschlaege)
     }
 
     /// Vor einer Änderung aufrufen (Zustand sichern).
     func merke() {
+        notizTextSchritt = nil   // jede andere Änderung beendet die laufende Text-Bearbeitung als Schritt
         guard !sammelt, bereit else { return }
         let s = aktuell()
         if undoStack.last == s { return }
@@ -1197,33 +1391,72 @@ final class AppModell: ObservableObject {
     }
 
     func rueckgaengig() {
-        guard let s = undoStack.popLast() else { return }
+        guard kannWiderrufen, let s = undoStack.popLast() else { return }
         redoStack.append(aktuell())
         wendeAn(s)
         aktualisiereUndoFlags()
     }
     func wiederherstellen() {
-        guard let s = redoStack.popLast() else { return }
+        guard kannWiderrufen, let s = redoStack.popLast() else { return }
         undoStack.append(aktuell())
         wendeAn(s)
         aktualisiereUndoFlags()
     }
 
+    /// Nie während einer Präsentation (ein Widerrufen könnte einen Bereich = eine Folie löschen) und nie, solange die Leinwand wechselt:
+    /// `aktivBoard` ist dann schon die neue, der Stapel noch der alte – `ersetzeInhalt` schriebe den alten Inhalt in die neue Leinwand.
+    private var kannWiderrufen: Bool { praesentation == nil && geladenesBoard == aktivBoard }
+
     private func wendeAn(_ s: Schnappschuss) {
         let vorher = Set(eintraege.map { $0.id })
-        eintraege = s.eintraege
+        let tagSchritte = tagsAenderungen(gegen: s)   // vor dem Tausch: die Karten, deren Schlagworte der Schnappschuss ändert
+        let karten = behalteFremdfelder(s.eintraege)
+        let alt = Dictionary(eintraege.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let textNeu = karten.filter { n in alt[n.id].map { Self.textGeaendert($0, n) } ?? false }
+        gleicheVerworfeneAn(s.verworfen)
+        eintraege = karten
         ordnerListe = s.ordner
         notizen = s.notizen
         verbindungen = s.verbindungen
         rahmenListe = s.rahmen
         auswahl = nil
         markierung = []
+        notizTextSchritt = nil
+        if let a = aktiverRahmen, !s.rahmen.contains(where: { $0.id == a }) { aktiverRahmen = nil }
         let board = aktivBoard
-        Task { await ablage?.ersetzeInhalt(board: board, eintraege: s.eintraege,
-                                           ordner: s.ordner, notizen: s.notizen,
-                                           verbindungen: s.verbindungen, rahmen: s.rahmen) }
-        let neu = Set(s.eintraege.map { $0.id }).subtracting(vorher)
-        for id in neu { neuIndiziere(id) }
+        let neu = Set(karten.map { $0.id }).subtracting(vorher)
+        let semantik = self.semantik
+        // Alles Abgeleitete folgt in DERSELBEN Aufgabe nach dem Schreiben: Wiederhergestellte Karten werden neu indiziert (Volltext, Vorschau,
+        // Vektor), bei geändertem Text zieht der Bedeutungsvektor nach, und die Sammlungen der Seitenleiste zählen neu.
+        Task {
+            let ok = await ablage?.ersetzeInhalt(board: board, eintraege: karten, ordner: s.ordner, notizen: s.notizen,
+                                                 verbindungen: s.verbindungen, rahmen: s.rahmen, volltextTags: tagSchritte)
+            if ok == false { exportMeldung = "Der Schritt ließ sich nicht in der Bibliothek speichern." }
+            for id in neu { neuIndiziere(id) }
+            for e in textNeu where !neu.contains(e.id) {
+                if e.istWeblink { neuIndiziere(e.id) } else { await semantik?.aktualisiere(karte: e.id) }   // Weblink-Volltext = Titel, Adresse, Kommentar
+            }
+            await sam.ladeListe(); await sam.ladeErgebnis()
+        }
+    }
+
+    /// Der Text, aus dem Volltext und Bedeutungsvektor einer Karte entstehen, ist ein anderer.
+    private static func textGeaendert(_ a: Eintrag, _ b: Eintrag) -> Bool {
+        a.tags != b.tags || a.kommentar != b.kommentar || (b.istWeblink && (a.name != b.name || a.pfad != b.pfad))
+    }
+
+    /// „Widerrufen“ stellt Anordnung und Eigenschaften wieder her, nicht aber, was die App selbst nachträgt, ohne dass es ein Schritt ist: Vorschau
+    /// und Lesezeichen (kommen nach dem Import), Zustand (ok/defekt) und bei Dateien der Pfad nach dem Neu-Verknüpfen oder Heilen. Der
+    /// Schnappschuss kennt davon nur den Stand von früher; ohne diese Zeile würde ein Widerrufen sie in Speicher UND Datenbank zurückdrehen.
+    private func behalteFremdfelder(_ neu: [Eintrag]) -> [Eintrag] {
+        let jetzt = Dictionary(eintraege.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return neu.map { e in
+            guard let j = jetzt[e.id] else { return e }   // eine gelöschte Karte kommt mit dem Stand des Schnappschusses zurück
+            var k = e
+            k.vorschau = j.vorschau; k.lesezeichen = j.lesezeichen; k.zustand = j.zustand
+            if !e.istWeblink { k.pfad = j.pfad; k.name = j.name }   // Titel und Adresse eines Weblinks sind dagegen ein Schritt („Link bearbeiten“)
+            return k
+        }
     }
 
     private func aktualisiereUndoFlags() {
@@ -1261,26 +1494,29 @@ final class AppModell: ObservableObject {
     }
 
     func verschiebeMarkierung(dx: Double, dy: Double) {
+        // Auf Kopien arbeiten und je Liste einmal zurückschreiben (je Karte ein Schreibzugriff ließe bei 300+ markierten Karten tausende Änderungsmeldungen laufen).
+        var karten = eintraege, notizenNeu = notizen, ordnerNeu = ordnerListe
+        let kartenIndex = Dictionary(karten.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let notizIndex = Dictionary(notizenNeu.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let ordnerIndex = Dictionary(ordnerNeu.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var ordnerIDs: Set<Int> = []
         for a in markierung {
             switch a {
-            case .karte(let id):
-                if let i = eintraege.firstIndex(where: { $0.id == id }) { eintraege[i].x += dx; eintraege[i].y += dy }
-            case .notiz(let id):
-                if let i = notizen.firstIndex(where: { $0.id == id }) { notizen[i].x += dx; notizen[i].y += dy }
+            case .karte(let id): if let i = kartenIndex[id] { karten[i].x += dx; karten[i].y += dy }
+            case .notiz(let id): if let i = notizIndex[id] { notizenNeu[i].x += dx; notizenNeu[i].y += dy }
             case .ordner(let id):
-                if let i = ordnerListe.firstIndex(where: { $0.id == id }) {
-                    ordnerListe[i].x += dx; ordnerListe[i].y += dy
-                    for j in eintraege.indices where eintraege[j].ordnerID == id
-                        && !markierung.contains(.karte(eintraege[j].id)) {
-                        eintraege[j].x += dx; eintraege[j].y += dy
-                    }
-                    for j in notizen.indices where notizen[j].ordnerID == id
-                        && !markierung.contains(.notiz(notizen[j].id)) {
-                        notizen[j].x += dx; notizen[j].y += dy
-                    }
-                }
+                if let i = ordnerIndex[id] { ordnerNeu[i].x += dx; ordnerNeu[i].y += dy; ordnerIDs.insert(id) }
             }
         }
+        if !ordnerIDs.isEmpty {   // der Inhalt einer verschobenen Mappe zieht mit, sofern er nicht selbst markiert ist (sonst bewegte er sich doppelt)
+            for j in karten.indices where karten[j].ordnerID.map(ordnerIDs.contains) == true && !markierung.contains(.karte(karten[j].id)) {
+                karten[j].x += dx; karten[j].y += dy
+            }
+            for j in notizenNeu.indices where notizenNeu[j].ordnerID.map(ordnerIDs.contains) == true && !markierung.contains(.notiz(notizenNeu[j].id)) {
+                notizenNeu[j].x += dx; notizenNeu[j].y += dy
+            }
+        }
+        eintraege = karten; notizen = notizenNeu; ordnerListe = ordnerNeu
     }
 
     func sichereMarkierung() {
@@ -1293,15 +1529,33 @@ final class AppModell: ObservableObject {
         }
     }
 
+    /// Löscht alles Markierte auf einmal: je Liste einmal filtern und zuweisen (je Objekt einzeln wäre bei Tausenden quadratisch langsam),
+    /// in der Datenbank eine einzige Transaktion. Die unmarkierten Mitglieder gelöschter Mappen bleiben (ohne Mappe), Verbindungen gehen mit.
     func entferneMarkierung() {
-        gebuendelt {
-            for a in markierung {
-                switch a {
-                case .karte(let id): if let e = eintraege.first(where: { $0.id == id }) { entferne(e) }
-                case .notiz(let id): loescheNotiz(id)
-                case .ordner(let id): loescheOrdner(id)
-                }
+        var karten = Set<Int>(), zettel = Set<Int>(), mappen = Set<Int>()
+        for a in markierung {
+            switch a {
+            case .karte(let id): karten.insert(id)
+            case .notiz(let id): zettel.insert(id)
+            case .ordner(let id): mappen.insert(id)
             }
+        }
+        if let ablage, !markierung.isEmpty {
+            merke()
+            let vorschauen = eintraege.filter { karten.contains($0.id) }.compactMap(\.vorschau)
+            verbindungen.removeAll { markierung.contains($0.von) || markierung.contains($0.nach) }
+            var restKarten = eintraege.filter { !karten.contains($0.id) }
+            var restZettel = notizen.filter { !zettel.contains($0.id) }
+            if !mappen.isEmpty {
+                for i in restKarten.indices where restKarten[i].ordnerID.map(mappen.contains) == true { restKarten[i].ordnerID = nil }
+                for i in restZettel.indices where restZettel[i].ordnerID.map(mappen.contains) == true { restZettel[i].ordnerID = nil }
+            }
+            eintraege = restKarten; notizen = restZettel
+            ordnerListe.removeAll { mappen.contains($0.id) }
+            if let vo = vorschauOrdner, !vorschauen.isEmpty {   // die Dateien abseits des Haupt-Threads: bei Tausenden Karten wären es Tausende Zugriffe
+                Task.detached(priority: .utility) { for v in vorschauen { try? FileManager.default.removeItem(at: vo.appendingPathComponent(v)) } }
+            }
+            Task { if await !ablage.entferneMarkierte(karten: karten, zettel: zettel, mappen: mappen) { exportMeldung = "Die Auswahl ließ sich nicht aus der Bibliothek löschen." } }
         }
         markierung = []
         auswahl = nil
@@ -1535,25 +1789,18 @@ final class AppModell: ObservableObject {
             }
         case .ordner(let id):
             if let o = ordnerListe.first(where: { $0.id == id }) {
-                return CGRect(x: o.x, y: o.y, width: o.breite, height: o.eingeklappt ? 46 : o.hoehe)
+                guard o.eingeklappt else { return CGRect(x: o.x, y: o.y, width: o.breite, height: o.hoehe) }
+                let b = OrdnerKapsel.breite(name: o.name, symbol: !o.symbol.isEmpty, zaehler: mitgliederZahl(o.id), schriftgroesse: szOrdnerTitel)
+                return CGRect(x: o.x, y: o.y, width: b, height: OrdnerKapsel.hoehe)
             }
         }
         return nil
     }
 
-    /// Gebogene Verbindung mit seitlichem Andocken: Start/Ziel an der zugewandten
-    /// linken bzw. rechten Kante, Kontrollpunkte waagerecht herausgezogen.
+    /// Gebogene Verbindung zwischen zwei Objekten (Regeln: `LinienGeometrie.zwischen`).
     func linienGeometrie(_ v: Verbindung) -> LinienGeometrie? {
         guard let ra = rechteck(v.von), let rb = rechteck(v.nach) else { return nil }
-        let rechts = rb.midX >= ra.midX
-        let p0 = CGPoint(x: rechts ? ra.maxX : ra.minX, y: ra.midY)
-        let p3 = CGPoint(x: rechts ? rb.minX : rb.maxX, y: rb.midY)
-        let zug = max(45, abs(p3.x - p0.x) * 0.45)
-        let c1 = CGPoint(x: p0.x + (rechts ? zug : -zug), y: p0.y)
-        let c2 = CGPoint(x: p3.x + (rechts ? -zug : zug), y: p3.y)
-        let mitte = CGPoint(x: (p0.x + 3 * c1.x + 3 * c2.x + p3.x) / 8,
-                            y: (p0.y + 3 * c1.y + 3 * c2.y + p3.y) / 8)
-        return LinienGeometrie(p0: p0, c1: c1, c2: c2, p3: p3, mitte: mitte)
+        return .zwischen(ra, rb)
     }
 
     /// Mittelpunkt eines Objekts in Leinwand-Koordinaten.
@@ -1567,11 +1814,8 @@ final class AppModell: ObservableObject {
             if let n = notizen.first(where: { $0.id == id }), !istVerborgenN(n) {
                 return CGPoint(x: n.x + n.breite / 2, y: n.y + n.hoehe / 2)
             }
-        case .ordner(let id):
-            if let o = ordnerListe.first(where: { $0.id == id }) {
-                let h = o.eingeklappt ? 46.0 : o.hoehe
-                return CGPoint(x: o.x + o.breite / 2, y: o.y + h / 2)
-            }
+        case .ordner:
+            if let r = rechteck(a) { return CGPoint(x: r.midX, y: r.midY) }   // eingeklappt: Mitte der Kapsel
         }
         return nil
     }
@@ -1587,7 +1831,7 @@ final class AppModell: ObservableObject {
         if let vo = vorschauOrdner, let v = e.vorschau {
             try? FileManager.default.removeItem(at: vo.appendingPathComponent(v))
         }
-        Task { await ablage.entferne(e.id) }
+        Task { if await !ablage.entferne(e.id) { exportMeldung = "Die Karte ließ sich nicht aus der Bibliothek löschen." } }
     }
 
     /// Backspace-Weg: erst Rückfrage (View setzt loeschKandidat), dann hier löschen.
@@ -1701,14 +1945,22 @@ final class AppModell: ObservableObject {
         let zuPruefen: [(id: Int, pfad: String, zustand: String, lz: String?)] = eintraege.compactMap {
             $0.kategorie == .weblink ? nil : (id: $0.id, pfad: $0.pfad, zustand: $0.zustand, lz: $0.lesezeichen)
         }
-        guard !zuPruefen.isEmpty else { return }
+        guard !zuPruefen.isEmpty else { Task { await sam.ladeVersionen() }; return }   // auch ohne Dateikarten: Versions-Badges der vorigen Leinwand nicht stehen lassen
         Task.detached(priority: .utility) {
             let fm = FileManager.default
             var zustaende: [(Int, String)] = []
             var heilungen: [(Int, URL)] = []
+            var zeiten: [Int: Double] = [:]   // Änderungszeit der Datei, nur lesend (Aktivität „Zuletzt geändert“)
             for e in zuPruefen {
                 if fm.fileExists(atPath: e.pfad) {
                     if e.zustand != "ok" { zustaende.append((e.id, "ok")) }
+                    if let d = (try? fm.attributesOfItem(atPath: e.pfad))?[.modificationDate] as? Date {
+                        zeiten[e.id] = d.timeIntervalSince1970
+                        if zeiten.count >= 200 {   // Päckchen: kurze Schreibvorgänge, dazwischen Luft für den Rest
+                            await self.trageZeitenNach(zeiten); zeiten = [:]
+                            try? await Task.sleep(nanoseconds: 20_000_000)
+                        }
+                    }
                     continue
                 }
                 // Datei fehlt am alten Pfad → über das Lesezeichen am neuen Ort suchen.
@@ -1721,9 +1973,17 @@ final class AppModell: ObservableObject {
                     zustaende.append((e.id, "defekt"))
                 }
             }
+            await self.trageZeitenNach(zeiten)
+            await self.sam.aktualisiere()   // Aktivität („Zuletzt geändert“) hängt an den eben nachgetragenen Zeiten
+            await self.sam.ladeVersionen()   // Datumswerte sind jetzt nachgetragen
             guard !zustaende.isEmpty || !heilungen.isEmpty else { return }
             await self.wendeHeilungAn(heilungen, zustaende: zustaende)
         }
+    }
+
+    private func trageZeitenNach(_ zeiten: [Int: Double]) async {
+        guard !zeiten.isEmpty else { return }
+        _ = await ablage?.trageDateiZeitenNach(zeiten)
     }
 
     private func wendeHeilungAn(_ heilungen: [(Int, URL)], zustaende: [(Int, String)]) async {
@@ -1831,13 +2091,17 @@ final class AppModell: ObservableObject {
     }
 
     func passt(_ e: Eintrag) -> Bool {
+        if let h = hervorhebung, !h.contains(e.id) { return false }
         if let s = symbolFilter, e.symbol != s { return false }
         guard let treffer = trefferIDs else { return true }
         return treffer.contains(e.id)
     }
     /// Notizen/Mappen kennt die Volltextsuche nicht – sie reagieren nur auf den Symbolfilter.
-    func passtN(_ n: Notiz) -> Bool { symbolFilter == nil || n.symbol == symbolFilter }
-    func passtO(_ o: Ordner) -> Bool { symbolFilter == nil || o.symbol == symbolFilter }
+    func passtN(_ n: Notiz) -> Bool { hervorhebung == nil && (symbolFilter == nil || n.symbol == symbolFilter) }   // eine Hervorhebung meint Karten: Zettel treten dann zurück
+    func passtO(_ o: Ordner) -> Bool {
+        if let h = hervorhebung, !eintraege.contains(where: { $0.ordnerID == o.id && h.contains($0.id) }) { return false }   // eine Mappe ohne Treffer darin tritt mit zurück
+        return symbolFilter == nil || o.symbol == symbolFilter
+    }
 
     /// Nach einem Symbol filtern (Klick aufs Abzeichen): gleiches Symbol → aus.
     func filtereNachSymbol(_ symbol: String) {
@@ -1851,31 +2115,40 @@ final class AppModell: ObservableObject {
     func oeffnePalette() {
         paletteText = ""
         paletteTreffer = []
+        paletteBedeutung = []
         zeigePalette = true
     }
 
     private func paletteSucheAnstossen() {
-        guard let ablage else { paletteTreffer = []; return }
+        guard let ablage else { paletteTreffer = []; paletteBedeutung = []; return }
         palToken += 1
         let token = palToken
         let text = paletteText
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { paletteTreffer = []; return }
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { paletteTreffer = []; paletteBedeutung = []; return }
+        let semantik = self.semantik
         Task {
             try? await Task.sleep(nanoseconds: 150_000_000)   // Debounce
             guard token == palToken else { return }
             let treffer = await ablage.globalSuche(text)
-            if token == palToken { paletteTreffer = treffer }
+            // „Ähnliche Bedeutung“: nur mit eingeschalteter Bedeutungssuche; beide Listen erscheinen zusammen (die Auswahl springt nicht).
+            let aehnlich = await AppModell.bedeutungsTreffer(text, ablage: ablage, semantik: semantik, ausser: Set(treffer.map(\.id)))
+            if token == palToken { paletteTreffer = treffer; paletteBedeutung = aehnlich }
         }
     }
 
     /// Einen Schnellsuche-Treffer ansteuern: ggf. Leinwand wechseln, dann zentrieren.
     func springeZu(_ t: GlobalTreffer) {
         zeigePalette = false
-        if t.boardID == aktivBoard {
-            zentriere(t.id)
+        springeZu(karte: t.id, board: t.boardID)
+    }
+
+    /// Zu einer Karte (auch auf einer anderen Leinwand): Leinwand wechseln, zentrieren, auswählen.
+    func springeZu(karte id: Int, board: Int) {
+        if board == aktivBoard {
+            zentriere(id)
         } else {
-            nachLadenZentriere = t.id
-            wechsleBoard(t.boardID)
+            nachLadenZentriere = id
+            wechsleBoard(board)
         }
     }
 
@@ -1889,8 +2162,13 @@ final class AppModell: ObservableObject {
         eintraege[i].tags = sauber
         let e = eintraege[i]
         Task {
-            await ablage.setzeTags(id, sauber)
-            anreichern(e, ocr: false)   // Tags in den Volltext aufnehmen
+            // `Ablage.setzeTags` tauscht den Tag-Präfix im Volltext selbst – der OCR-Text dahinter bleibt (`anreichern` läse ihn nicht neu).
+            // Der Bedeutungsvektor einer Karte enthält ihre Schlagworte: er zieht nach (tut nichts, solange die Bedeutungssuche aus ist).
+            if await ablage.setzeTags(id, sauber) { await semantik?.aktualisiere(karte: id); return }
+            // false: Karte noch nicht indiziert oder Präfix nicht synchron (z. B. nach Widerrufen) → neu indizieren; oder die Datenbank nahm
+            // die Tags nicht an (schreibgeschützt, voll) → sagen, statt still „erledigt“ zu tun. Die Oberfläche behält ihren Stand.
+            if await ablage.tagsVon(id) == sauber { anreichern(e, ocr: ocrAktiv) }
+            else { exportMeldung = "Die Schlagworte ließen sich nicht speichern." }
         }
     }
 
@@ -1975,7 +2253,7 @@ final class AppModell: ObservableObject {
         guard let ablage else { return }
         let sauber = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sauber.isEmpty else { return }
-        if let i = rahmenListe.firstIndex(where: { $0.id == id }) { rahmenListe[i].name = sauber }
+        if let i = rahmenListe.firstIndex(where: { $0.id == id }), rahmenListe[i].name != sauber { merke(); rahmenListe[i].name = sauber }
         Task { await ablage.benenneRahmen(id, name: sauber) }
     }
     func setzeRahmenFarbe(_ id: Int, _ farbe: Int) {
@@ -2073,20 +2351,48 @@ final class AppModell: ObservableObject {
 
     @Published var exportMeldung: String?   // kurze Rückmeldung nach dem Export
 
+    // HTML-Paket („Nur-Lesen-Betrachter“): Panel, laufender Export und Ergebnis. Logik: `AppModell+HTMLExport.swift`, Oberfläche: `HTMLExportPanel.swift`.
+    @Published var zeigeHTMLPanel = false
+    /// Stand für den Toast über dem Dock: nil = kein Export unterwegs oder angezeigt.
+    @Published var htmlExportStatus: HTMLExportStatus?
+    var htmlExportAufgabe: Task<Void, Never>?
+    /// Die Wahl im Panel; `oeffneHTMLExport()` setzt sie bei jedem Öffnen zurück (Kommentare beginnen immer AUS).
+    var htmlExportEntwurf = HTMLExportEntwurf()
+    /// Zuletzt gewählter Zielordner – nur für diese Sitzung (nichts wird gespeichert).
+    var htmlExportZiel: URL?
+
     func exportiereLeinwand(alsPDF: Bool) {
         guard let dir = dbOrt, let inhalt = inhaltRechteck() else {
             exportMeldung = "Die Leinwand ist leer – nichts zu exportieren."
             return
         }
         let rect = inhalt.insetBy(dx: -48, dy: -48)
+        // Ein Riesen-Bild scheitert wortlos oder frisst mehrere GB: die Skala vorher begrenzen (PDF ist Vektor und braucht das nicht).
+        let groesse = alsPDF ? Exportgroesse.Ergebnis.voll(2) : Exportgroesse.skala(fuer: rect.size)
+        guard let skala = groesse.skala else {
+            exportMeldung = "Diese Leinwand ist für ein PNG zu groß. Exportiere sie als PDF."
+            return
+        }
+        // Das Rendern läuft auf dem Hauptthread und kann bei großen Leinwänden Sekunden dauern: erst die Meldung zeigen, dann rechnen.
+        exportMeldung = "Wird exportiert … (bei großen Leinwänden dauert das einen Moment)"
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            exportiereJetzt(alsPDF: alsPDF, dir: dir, rect: rect, skala: skala, groesse: groesse)
+        }
+    }
+
+    private func exportiereJetzt(alsPDF: Bool, dir: URL, rect: CGRect, skala: Double, groesse: Exportgroesse.Ergebnis) {
         // Auswahl-Rahmen für die Ausgabe kurz ausblenden.
         let altAuswahl = auswahl, altMark = markierung
         auswahl = nil; markierung = []
         let daten: Data? = alsPDF
             ? LeinwandExport.pdf(self, rect: rect)
-            : LeinwandExport.bild(self, rect: rect, skala: 2)
+            : LeinwandExport.bild(self, rect: rect, skala: CGFloat(skala))
         auswahl = altAuswahl; markierung = altMark
-        guard let d = daten else { exportMeldung = "Export fehlgeschlagen."; return }
+        guard let d = daten else {
+            exportMeldung = alsPDF ? "Export fehlgeschlagen." : "Export fehlgeschlagen – versuche es als PDF."
+            return
+        }
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HHmm"
         let basis = boards.first(where: { $0.id == aktivBoard })?.name ?? "Leinwand"
         let sauber = basis.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
@@ -2095,7 +2401,8 @@ final class AppModell: ObservableObject {
         do {
             try d.write(to: url)
             NSWorkspace.shared.activateFileViewerSelecting([url])
-            exportMeldung = "Exportiert: \(name)"
+            let hinweis = Exportgroesse.hinweis(groesse)
+            exportMeldung = hinweis.isEmpty ? "Exportiert: \(name)" : "Exportiert: \(name). \(hinweis)"
         } catch {
             exportMeldung = "Export konnte nicht gespeichert werden."
         }
@@ -2131,9 +2438,13 @@ final class AppModell: ObservableObject {
     func druckeLeinwand() {
         guard let inhalt = inhaltRechteck() else { exportMeldung = "Die Leinwand ist leer."; return }
         let rect = inhalt.insetBy(dx: -48, dy: -48)
+        guard let skala = Exportgroesse.skala(fuer: rect.size).skala else {
+            exportMeldung = "Diese Leinwand ist zum Drucken zu groß. Exportiere sie als PDF."
+            return
+        }
         let altAuswahl = auswahl, altMark = markierung
         auswahl = nil; markierung = []
-        let daten = LeinwandExport.bild(self, rect: rect, skala: 2)
+        let daten = LeinwandExport.bild(self, rect: rect, skala: CGFloat(skala))
         auswahl = altAuswahl; markierung = altMark
         guard let d = daten, let bild = NSImage(data: d) else { exportMeldung = "Druck fehlgeschlagen."; return }
         let ansicht = NSImageView(frame: NSRect(origin: .zero, size: bild.size))
@@ -2162,7 +2473,7 @@ final class AppModell: ObservableObject {
 
     /// Kamera erst nach kurzer Ruhe sichern – damit Scroll-Zoom nicht bei jedem
     /// Tick in die Datenbank schreibt.
-    private var kameraSpeicherAufgabe: Task<Void, Never>?
+    private(set) var kameraSpeicherAufgabe: Task<Void, Never>?
     func sichereKameraVerzoegert() {
         kameraSpeicherAufgabe?.cancel()
         kameraSpeicherAufgabe = Task { [weak self] in

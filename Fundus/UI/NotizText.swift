@@ -14,7 +14,7 @@ struct NotizInhalt: View {
 
     var body: some View {
         if text.isEmpty {
-            Text(platzhalter).font(font).foregroundStyle(farbe.opacity(0.45))
+            Text(platzhalter).font(font).foregroundStyle(farbe.opacity(0.75))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             VStack(alignment: .leading, spacing: 4) {
@@ -22,6 +22,7 @@ struct NotizInhalt: View {
                     zeile(i, z)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)   // natürliche Höhe: zu viel Text läuft über (das Blatt schneidet ab), statt Zeilen mit „…“ zu quetschen
             .font(font)
             .foregroundStyle(farbe)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -33,12 +34,13 @@ struct NotizInhalt: View {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Button { toggle(i) } label: {
                     Image(systemName: an ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(an ? AnyShapeStyle(Design.neonCyan) : AnyShapeStyle(farbe.opacity(0.7)))
+                        .foregroundStyle(an ? farbe : farbe.opacity(0.8))   // Textfarbe: auf Pastell und Leinwand gleich lesbar
                 }
                 .buttonStyle(.plain)
                 .help(an ? "Häkchen entfernen" : "Abhaken")
-                inline(rest).strikethrough(an, color: farbe.opacity(0.6))
-                    .opacity(an ? 0.6 : 1)
+                .accessibilityLabel(an ? "Erledigt" : "Offen")
+                .accessibilityHint(an ? "Häkchen entfernen" : "Abhaken")
+                inline(rest).strikethrough(an, color: farbe.opacity(0.6))   // „erledigt“ trägt das Durchstreichen, nicht eine Abblendung (Kontrast)
                 Spacer(minLength: 0)
             }
         } else if let rest = Self.aufzaehlung(z) {

@@ -94,9 +94,13 @@ struct Eintrag: Identifiable, Equatable {
         guard let h = webURL?.host else { return pfad }
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
+    /// Ein Formatter für alle Karten: Die Größe wird bei jeder Auswertung einer Karte gebraucht (bei Tausenden Karten spürbar).
+    private nonisolated(unsafe) static let groesseFormat: ByteCountFormatter = {
+        let f = ByteCountFormatter(); f.countStyle = .file; return f
+    }()
     var groesseText: String {
         guard groesse > 0 else { return "" }
-        return ByteCountFormatter.string(fromByteCount: Int64(groesse), countStyle: .file)
+        return Self.groesseFormat.string(fromByteCount: Int64(groesse))
     }
 }
 
@@ -241,4 +245,6 @@ struct Schnappschuss: Equatable {
     var notizen: [Notiz]
     var verbindungen: [Verbindung]
     var rahmen: [Rahmen]
+    /// Verworfene Tag-Vorschläge dieser Sitzung (Karten-ID → Tags): „Widerrufen“ lässt sie wieder zu. Nicht Teil der Datenbankzeilen.
+    var verworfen: [Int: Set<String>] = [:]
 }

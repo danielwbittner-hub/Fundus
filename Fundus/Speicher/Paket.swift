@@ -67,7 +67,7 @@ enum Paket {
     }
 
     /// Dateiname eindeutig machen (name, name-2, name-3 …).
-    private static func eindeutig(_ name: String, benutzt: inout Set<String>) -> String {
+    static func eindeutig(_ name: String, benutzt: inout Set<String>) -> String {
         guard benutzt.contains(name.lowercased()) else { benutzt.insert(name.lowercased()); return name }
         let basis = (name as NSString).deletingPathExtension
         let endung = (name as NSString).pathExtension

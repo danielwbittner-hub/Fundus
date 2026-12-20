@@ -58,6 +58,8 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
     case vergroessern, verkleinern, einpassen, zoomReset
     case widerrufen, wiederholen
     case gesundheit, uebersicht
+    case seitenleiste, abschnittBereiche, abschnittSammlungen, abschnittAktivitaet
+    case praesentation, praesentationAbBereich
 
     var id: String { rawValue }
 
@@ -79,6 +81,12 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
         case .widerrufen: return "Widerrufen"
         case .wiederholen: return "Wiederholen"
         case .uebersicht: return "Tastaturbefehle anzeigen"
+        case .seitenleiste: return "Seitenleiste ein-/ausblenden"
+        case .abschnittBereiche: return "Seitenleiste: Bereiche"
+        case .abschnittSammlungen: return "Seitenleiste: Sammlungen"
+        case .abschnittAktivitaet: return "Seitenleiste: Aktivität"
+        case .praesentation: return "Präsentation starten"
+        case .praesentationAbBereich: return "Präsentation ab gewähltem Bereich"
         }
     }
     var symbol: String {
@@ -99,6 +107,11 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
         case .widerrufen: return "arrow.uturn.backward"
         case .wiederholen: return "arrow.uturn.forward"
         case .uebersicht: return "keyboard"
+        case .seitenleiste: return "sidebar.left"
+        case .abschnittBereiche: return SeitenleistenAbschnitt.bereiche.symbol
+        case .abschnittSammlungen: return SeitenleistenAbschnitt.sammlungen.symbol
+        case .abschnittAktivitaet: return SeitenleistenAbschnitt.aktivitaet.symbol
+        case .praesentation, .praesentationAbBereich: return "play.rectangle"
         }
     }
     var gruppe: String {
@@ -106,7 +119,9 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
         case .schnellsuche: return "Finden"
         case .textfeld, .zettel, .link, .ordner, .bereich, .verbinden: return "Objekte anlegen"
         case .neueLeinwand: return "Leinwände"
-        case .vergroessern, .verkleinern, .einpassen, .zoomReset: return "Ansicht"
+        case .vergroessern, .verkleinern, .einpassen, .zoomReset, .seitenleiste, .abschnittBereiche, .abschnittSammlungen, .abschnittAktivitaet,
+             .praesentation, .praesentationAbBereich:
+            return "Ansicht"
         case .widerrufen, .wiederholen: return "Bearbeiten"
         case .gesundheit, .uebersicht: return "Hilfe"
         }
@@ -131,8 +146,41 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
         case .wiederholen: return Kuerzel(taste: "z", shift: true)
         case .gesundheit: return Kuerzel(taste: "j", shift: true)
         case .uebersicht: return Kuerzel(taste: "/")
+        case .seitenleiste: return Kuerzel(taste: "s", control: true)
+        case .abschnittBereiche: return Kuerzel(taste: "1")
+        case .abschnittSammlungen: return Kuerzel(taste: "2")
+        case .abschnittAktivitaet: return Kuerzel(taste: "3")
+        case .praesentation: return Kuerzel(taste: "p", option: true)
+        case .praesentationAbBereich: return Kuerzel(taste: "p", shift: true, option: true)
         }
     }
+
+    /// Der Befehl, der einen Abschnitt der Seitenleiste wählt.
+    static func abschnitt(_ a: SeitenleistenAbschnitt) -> Werkzeugbefehl {
+        switch a {
+        case .bereiche: return .abschnittBereiche
+        case .sammlungen: return .abschnittSammlungen
+        case .aktivitaet: return .abschnittAktivitaet
+        }
+    }
+}
+
+/// Kürzel, die nicht belegbar sind: feste Menübefehle (stehen in `FundusApp`, hier nur für die Übersicht und den Kollisionstest) und die
+/// des Systems. Ein belegbarer Befehl darf keines davon als Standard haben (Selbsttest „Kürzel: …“).
+enum FesteKuerzel {
+    /// Menübefehle von FUNDUS ohne eigene Belegung, in der Reihenfolge der Übersicht.
+    static let menue: [(symbol: String, titel: String, kuerzel: Kuerzel)] = [
+        ("photo", "Leinwand als Bild exportieren", Kuerzel(taste: "e")),
+        ("doc.richtext", "Leinwand als PDF exportieren", Kuerzel(taste: "e", shift: true)),
+        ("printer", "Leinwand drucken", Kuerzel(taste: "p")),
+        ("gearshape", "Einstellungen", Kuerzel(taste: ",")),
+        ("questionmark.circle", "FUNDUS-Hilfe", Kuerzel(taste: "?")),
+    ]
+    /// Befehle, die das System und die Standardmenüs besetzen (Beenden, Ausblenden, Fenster, Bearbeiten, Vollbild).
+    static let system: [Kuerzel] = [
+        Kuerzel(taste: "q"), Kuerzel(taste: "h"), Kuerzel(taste: "h", option: true), Kuerzel(taste: "m"), Kuerzel(taste: "w"),
+        Kuerzel(taste: "f", control: true), Kuerzel(taste: "c"), Kuerzel(taste: "x"), Kuerzel(taste: "v"), Kuerzel(taste: "a"),
+    ]
 }
 
 /// Speichert die (ggf. angepassten) Kürzel und verwaltet die Aufnahme neuer Tasten.
@@ -171,7 +219,23 @@ final class Tastenkuerzel: ObservableObject {
     }
     private func laden() {
         if let d = UserDefaults.standard.data(forKey: schluessel),
-           let m = try? JSONDecoder().decode([String: Kuerzel].self, from: d) { eigene = m }
+           let m = try? JSONDecoder().decode([String: Kuerzel].self, from: d) { eigene = Self.bereinige(m) }
+    }
+
+    /// Ein Update bringt neue Standardkürzel mit: Hat jemand dieselbe Taste früher selbst vergeben, behält die eigene Belegung sie
+    /// (wie in `setze`), der Standard des anderen Befehls wird frei. Gegenseitig eigene Belegungen bleiben, wie sie sind.
+    static func bereinige(_ eigene: [String: Kuerzel]) -> [String: Kuerzel] {
+        var neu = eigene
+        for b in Werkzeugbefehl.allCases {
+            guard let k = eigene[b.rawValue], k.belegt else { continue }
+            for andere in Werkzeugbefehl.allCases where andere != b && eigene[andere.rawValue] == nil {
+                let s = andere.standard
+                if s.belegt, s.taste == k.taste, s.modifiers == k.modifiers {
+                    neu[andere.rawValue] = Kuerzel(taste: "", command: false, aktiv: false)
+                }
+            }
+        }
+        return neu
     }
 }
 

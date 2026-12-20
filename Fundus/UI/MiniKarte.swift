@@ -2,11 +2,9 @@ import SwiftUI
 
 /// Mini-Karte unten rechts: Überblick über alle Objekte der Leinwand mit dem
 /// aktuell sichtbaren Ausschnitt. Klick/Ziehen schwenkt die Kamera.
+/// Die Größe ist fest (`Chrome.miniBreite × Chrome.miniHoehe`), damit sie nie mit Dock oder Toast kollidiert.
 struct MiniKarte: View {
     @EnvironmentObject var app: AppModell
-
-    private let feldB: CGFloat = 196
-    private let feldHMax: CGFloat = 150
 
     /// Der aktuell sichtbare Ausschnitt in Leinwand-Koordinaten
     /// (Bildschirm → Leinwand: (Bildschirm − Schwenk) / Zoom).
@@ -31,15 +29,15 @@ struct MiniKarte: View {
     }
 
     var body: some View {
-        if app.zeigeMiniKarte {
-            if let bezug, bezug.width > 1, bezug.height > 1 {
-                let s = min(feldB / bezug.width, feldHMax / bezug.height)
-                let b = bezug.width * s
-                let h = bezug.height * s
-                karte(inhalt: bezug, skala: s, breite: b, hoehe: h)
-            } else {
-                knopfNurEin
-            }
+        KameraLeser { inhalt }   // der Bezug (Objekte plus Ausschnitt) folgt der Kamera
+    }
+
+    @ViewBuilder private var inhalt: some View {
+        if app.inhaltRechteck() == nil {
+            EmptyView()   // nichts zu überblicken: die Karte zeigte sonst nur ihr eigenes Sichtfenster in einem leeren Feld
+        } else if app.zeigeMiniKarte, let bezug, bezug.width > 1, bezug.height > 1 {
+            let s = min(Chrome.miniFeldBreite / bezug.width, Chrome.miniFeldHoehe / bezug.height)
+            karte(inhalt: bezug, skala: s, breite: bezug.width * s, hoehe: bezug.height * s)
         } else {
             knopfNurEin
         }
@@ -48,70 +46,69 @@ struct MiniKarte: View {
     private func karte(inhalt: CGRect, skala s: CGFloat, breite b: CGFloat, hoehe h: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             kopf
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.35))
-                // Objekte
-                ForEach(app.rahmenListe) { r in kachel(r.x, r.y, r.breite, r.hoehe, inhalt, s, Design.objektFarbe(r.farbe).opacity(0.5), rand: true) }
-                ForEach(app.ordnerListe) { o in kachel(o.x, o.y, o.breite, o.eingeklappt ? 46 : o.hoehe, inhalt, s, Design.farbe(index: o.farbe, hex: o.farbhex).opacity(0.55)) }
-                ForEach(app.eintraege.filter { !app.istVerborgen($0) }) { e in kachel(e.x, e.y, e.breite, e.hoehe, inhalt, s, Design.akzent) }
-                ForEach(app.notizen.filter { !app.istVerborgenN($0) }) { n in kachel(n.x, n.y, n.breite, n.hoehe, inhalt, s, Design.neonCyan.opacity(0.8)) }
-                // Sichtbarer Ausschnitt
-                sichtfenster(inhalt, s)
-            }
-            .frame(width: b, height: h)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { g in
-                        let p = CGPoint(x: inhalt.minX + g.location.x / s, y: inhalt.minY + g.location.y / s)
-                        app.zentriereLeinwand(p)
+            ZStack {
+                RoundedRectangle(cornerRadius: Design.radius.chip, style: .continuous).fill(Design.leinwand)
+                ZStack(alignment: .topLeading) {
+                    // Objekte: in EINEM Canvas gezeichnet (je Objekt eine Ansicht wäre bei Tausenden Karten bei jedem Schwenken zu teuer)
+                    Canvas { ctx, _ in
+                        func kachel(_ x: Double, _ y: Double, _ bw: Double, _ bh: Double, _ farbe: Color, rand: Bool = false) {
+                            let r = CGRect(x: (x - inhalt.minX) * s, y: (y - inhalt.minY) * s, width: max(2, bw * s), height: max(2, bh * s))
+                            let form = Path(roundedRect: r, cornerRadius: 1.5)
+                            if rand { ctx.stroke(form, with: .color(farbe), lineWidth: 0.8) } else { ctx.fill(form, with: .color(farbe)) }
+                        }
+                        for r in app.rahmenListe { kachel(r.x, r.y, r.breite, r.hoehe, Design.objektFarbe(r.farbe).opacity(0.7), rand: true) }
+                        for o in app.ordnerListe {
+                            if let r = app.rechteck(.ordner(o.id)) {   // eingeklappt: die Kapsel, nicht die Mappenhöhe
+                                kachel(r.minX, r.minY, r.width, r.height, Design.farbe(index: o.farbe, hex: o.farbhex).opacity(0.55))
+                            }
+                        }
+                        for e in app.eintraege where !app.istVerborgen(e) { kachel(e.x, e.y, e.breite, e.hoehe, Design.text.tertiaer) }
+                        for n in app.notizen where !app.istVerborgenN(n) { kachel(n.x, n.y, n.breite, n.hoehe, Design.text.sekundaer.opacity(0.55)) }
                     }
-            )
+                    .allowsHitTesting(false)
+                    // Sichtbarer Ausschnitt
+                    sichtfenster(inhalt, s)
+                }
+                .frame(width: b, height: h, alignment: .topLeading)   // Ursprung oben links: die Ziehen-Rechnung unten setzt ihn voraus
+                .clipShape(RoundedRectangle(cornerRadius: Design.radius.chip, style: .continuous))
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { g in
+                            let p = CGPoint(x: inhalt.minX + g.location.x / s, y: inhalt.minY + g.location.y / s)
+                            app.zentriereLeinwand(p)
+                        }
+                )
+            }
+            .frame(width: Chrome.miniFeldBreite, height: Chrome.miniFeldHoehe)
         }
-        .frame(width: max(b, 150), alignment: .leading)   // nicht gierig volle Breite ziehen
-        .environment(\.colorScheme, .dark)
-        .padding(9)
-        .background(Design.paneel, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
-        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+        .frame(width: Chrome.miniFeldBreite)   // nicht gierig volle Breite ziehen (der Kopf hat einen Spacer)
+        .padding(Chrome.miniPadding)
+        .paneel(radius: Design.radius.karte)
+        .chromeFlaeche("minikarte")
     }
 
     private var kopf: some View {
         HStack(spacing: 6) {
-            Image(systemName: "map").font(.system(size: 10, weight: .semibold)).foregroundStyle(Design.neon)
-            Text("Übersicht").font(Design.grotesk(11, gewicht: .semibold)).foregroundStyle(Design.paneelInhalt)
+            Image(systemName: "map").font(.system(size: 11, weight: .semibold)).foregroundStyle(Design.text.sekundaer)
+            Text("Übersicht").font(Design.schrift.klein.weight(.medium)).foregroundStyle(Design.text.sekundaer)
             Spacer(minLength: 8)
-            Button { app.zeigeMiniKarte = false } label: {
-                Image(systemName: "chevron.down.right.and.chevron.up.left").font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Design.paneelInhalt)
-            }.buttonStyle(.plain).help("Mini-Karte ausblenden")
+            IconKnopf(symbol: "arrow.down.right.and.arrow.up.left", titel: "Mini-Karte ausblenden", groesse: .klein) {
+                app.zeigeMiniKarte = false
+            }
         }
+        .frame(height: Chrome.miniKopf)
     }
 
     /// Eingeklappt: nur ein kleiner Knopf zum Wiedereinblenden.
     private var knopfNurEin: some View {
-        Button { app.zeigeMiniKarte = true } label: {
-            Image(systemName: "map.fill").font(.system(size: 13))
-                .foregroundStyle(Design.paneelInhalt).frame(width: 34, height: 30)
-                .background(Design.paneel, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
-                .shadow(color: .black.opacity(0.4), radius: 10, y: 5)
-        }
-        .buttonStyle(.plain).help("Mini-Karte einblenden")
+        IconKnopf(symbol: "map", titel: "Mini-Karte einblenden") { app.zeigeMiniKarte = true }
+            .padding(Design.abstand.xs)
+            .paneel(radius: Design.radius.karte)
+            .chromeFlaeche("minikarte")
     }
 
-    private func kachel(_ x: Double, _ y: Double, _ bw: Double, _ bh: Double,
-                        _ inhalt: CGRect, _ s: CGFloat, _ farbe: Color, rand: Bool = false) -> some View {
-        let w = max(2, bw * s), hh = max(2, bh * s)
-        return RoundedRectangle(cornerRadius: 1.5)
-            .fill(rand ? Color.clear : farbe)
-            .overlay(rand ? RoundedRectangle(cornerRadius: 1.5).strokeBorder(farbe, lineWidth: 0.8) : nil)
-            .frame(width: w, height: hh)
-            .offset(x: (x - inhalt.minX) * s, y: (y - inhalt.minY) * s)
-    }
-
-    /// Rechteck des aktuell sichtbaren Ausschnitts (Bildschirm → Leinwand → Mini).
+    /// Rechteck des aktuell sichtbaren Ausschnitts (Bildschirm → Leinwand → Mini): dünner Rahmen in Akzentfarbe.
     private func sichtfenster(_ inhalt: CGRect, _ s: CGFloat) -> some View {
         let groesse = app.leinwandGroesse
         let z = app.zoom
@@ -120,8 +117,8 @@ struct MiniKarte: View {
         let vw = groesse.width / z
         let vh = groesse.height / z
         return RoundedRectangle(cornerRadius: 2)
-            .strokeBorder(Design.neonCyan, lineWidth: 1.5)
-            .background(RoundedRectangle(cornerRadius: 2).fill(Design.neonCyan.opacity(0.10)))
+            .strokeBorder(Design.akzent, lineWidth: 1.5)
+            .background(RoundedRectangle(cornerRadius: 2).fill(Design.akzentTint))
             .frame(width: max(6, vw * s), height: max(6, vh * s))
             .offset(x: (vx - inhalt.minX) * s, y: (vy - inhalt.minY) * s)
             .allowsHitTesting(false)

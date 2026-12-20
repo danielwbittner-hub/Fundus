@@ -1,0 +1,1231 @@
+<!doctype html>
+<html lang="de" data-thema="hell">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<!-- Keine externen Ressourcen: Bilder nur als data:-URI, keine Netzwerkverbindung, keine Fremdskripte. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>FUNDUS – Leinwand</title>
+<!-- Favicon als data:-URI (kein Netz): Akzentfarbe des Betrachters, „F“ aus Strichen -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%236B6FF5'/%3E%3Cpath d='M10 24V8h12M10 16h8' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+/* Erscheinungsbild VOR dem ersten Zeichnen setzen (kein Aufblitzen): URL-Parameter t=hell|dunkel|auto, sonst System. */
+(function () {
+  var m = matchMedia('(prefers-color-scheme: dark)'), p = new URLSearchParams(location.hash.slice(1)).get('t');
+  var modus = p === 'hell' || p === 'dunkel' ? p : 'auto', h = document.documentElement;
+  function setze() { h.dataset.thema = modus === 'auto' ? (m.matches ? 'dunkel' : 'hell') : modus; h.dataset.modus = modus; }
+  window.__thema = { get: function () { return modus; }, set: function (v) { modus = v; setze(); } };
+  (m.addEventListener ? m.addEventListener('change', setze) : m.addListener(setze)); setze();
+})();
+</script>
+<style>
+/* ============ Gestaltung: Leitbild „ruhige Arbeitsfläche“ (Maße/Farben aus DESIGN-LEITBILD) ============ */
+:root {
+  color-scheme: light;
+  /* Flächen (hell = warmes Papier) */
+  --leinwand: #F6F5F2; --flaeche: #FFFFFF; --erhoeht: #FFFFFF;
+  --text: #1C1C1E; --text2: #5C5C66; --text3: #8A8A94;
+  --kontur: rgba(0,0,0,.08); --trenner: rgba(0,0,0,.07);
+  --paneel: rgba(255,255,255,.74); --paneel-fest: #FFFFFF;
+  --punkt: rgba(40,40,70,.10); --linie: #80808A;      /* Verbindungslinien: ≥ 3:1 gegen Leinwand und Bereichsfläche */
+  --chip: rgba(0,0,0,.055); --chip-text: #4A4A54;
+  --vorschau-grund: #F0F2F7;
+  /* Akzent: gedämpftes Indigo-Violett */
+  --akzent: #6B6FF5; --akzent-text: #4A4FD6; --akzent-tint: rgba(107,111,245,.14); --akzent-glow: rgba(107,111,245,.28);
+  /* Objektfarben (Vorschlag, 6 Töne, hell/dunkel getrennt kalibriert) */
+  --o0: #7561E0; --o1: #168A93; --o2: #2F8B5A; --o3: #BE7A0C; --o4: #CC4A72; --o5: #5B6B82;
+  --auf-ton: #FFFFFF;                       /* Glyphfarbe auf Objektfarbe (Abzeichen) */
+  --ink: #2B2925;                           /* Schrift auf Zettel */
+  --s1: 0 1px 2px rgba(0,0,0,.08); --s2: 0 8px 24px rgba(0,0,0,.18);
+  --r1: 6px; --r2: 10px; --r3: 14px; --r4: 20px;
+  --font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sz-text: 16px; --sz-h1: 34px; --sz-h2: 24px; --sz-h3: 19px; --sz-mappe: 12.5px; --sz-datei: 12.5px;
+  --gegen: 1; --dz: 1;
+}
+:root[data-thema="dunkel"] {
+  color-scheme: dark;
+  --leinwand: #161618; --flaeche: #1E1E21; --erhoeht: #26262A;
+  --text: #F2F2F4; --text2: #A3A3AD; --text3: #77777F;
+  --kontur: rgba(255,255,255,.10); --trenner: rgba(255,255,255,.08);
+  --paneel: rgba(38,38,42,.72); --paneel-fest: #26262A;
+  --punkt: rgba(255,255,255,.06); --linie: #74747E;
+  --chip: rgba(255,255,255,.08); --chip-text: #C8C8D0;
+  --akzent: #8A8DFF; --akzent-text: #A9ABFF; --akzent-tint: rgba(138,141,255,.18); --akzent-glow: rgba(138,141,255,.30);
+  --o0: #A596F7; --o1: #4CC3CB; --o2: #6CC796; --o3: #EBB04E; --o4: #F08BA8; --o5: #98A8BE;
+  --auf-ton: #141416;
+  --s1: 0 1px 2px rgba(0,0,0,.30); --s2: 0 8px 24px rgba(0,0,0,.45);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--leinwand); color: var(--text); font: 13px/1.4 var(--font); overflow: hidden; -webkit-text-size-adjust: 100%; font-synthesis: none; }
+button { font: inherit; color: inherit; }
+.nur-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ik { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ik .f { fill: currentColor; stroke: none; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- Bühne, Raster, Welt ---------- */
+#buehne { position: fixed; inset: 0; overflow: hidden; overflow: clip; touch-action: none; cursor: default; outline: none; user-select: none; -webkit-user-select: none; }
+#buehne:focus-visible { outline: 2px solid var(--akzent); outline-offset: -3px; }
+#buehne.hand, #buehne.hand * { cursor: grab !important; }
+#buehne.zieht, #buehne.zieht * { cursor: grabbing !important; }
+#raster { position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(circle, var(--punkt) var(--pr, 1.2px), transparent calc(var(--pr, 1.2px) + .6px)); background-size: var(--gs, 42px) var(--gs, 42px); background-position: var(--gx, 0) var(--gy, 0); }
+#welt { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+#welt.bewegt { will-change: transform; }          /* nur WÄHREND der Bewegung auf eigene Ebene heben; danach wieder scharf neu rastern */
+#welt > * { position: absolute; left: 0; top: 0; }
+.e-labels { z-index: 100000; }
+.e-linien { overflow: visible; pointer-events: none; }
+.e-linien .treff { pointer-events: stroke; }
+.obj { position: absolute; }
+.nur-text { user-select: text; -webkit-user-select: text; }
+
+/* ---------- Bereich (Rahmen) ---------- */
+.bereich { border-radius: var(--r4); border: 1.5px dashed color-mix(in srgb, var(--c) 42%, transparent); background: color-mix(in srgb, var(--c) 5.5%, transparent); pointer-events: none; }
+.bereich-titel { position: absolute; z-index: 1; left: 10px; top: 10px; max-width: calc((100% - 20px) / min(var(--gegen), 2)); display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--erhoeht); box-shadow: 0 0 0 1px var(--kontur), var(--s1); font-weight: 600; font-size: 12.5px; color: var(--text); white-space: nowrap; transform-origin: 0 0; transform: scale(min(var(--gegen), 2)); pointer-events: auto; }   /* in der Übersicht höchstens doppelt gegengerechnet: Titel dominieren sonst Karten und Linien */
+.bereich-titel .ik { width: 14px; height: 14px; color: var(--c); flex: none; }
+.bereich-titel span { overflow: hidden; text-overflow: ellipsis; }
+.bereich.aktiv { border-color: color-mix(in srgb, var(--c) 85%, transparent); }
+
+/* ---------- Mappe ---------- */
+.mappe { border-radius: var(--r3); background: color-mix(in srgb, var(--c) 7%, var(--flaeche)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 38%, transparent); }
+.mappe-kopf { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 6px; font-size: var(--sz-mappe); font-weight: 600; white-space: nowrap; }
+.mappe-kopf .name { overflow: hidden; text-overflow: ellipsis; }
+.mappe-kopf > .ik { color: var(--c); width: 16px; height: 16px; }
+.klappe { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: var(--r1); background: transparent; color: var(--c); cursor: pointer; flex: none; }
+.klappe:hover { background: var(--chip); }
+.klappe .ik { width: 14px; height: 14px; stroke-width: 2.4; transition: transform .14s ease-out; }
+.mappe.zu .klappe .ik { transform: rotate(-90deg); }
+.zaehler { min-width: 22px; height: 18px; padding: 0 7px; border-radius: 99px; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--text); font-size: 11px; font-weight: 600; display: grid; place-items: center; }
+.mappe.zu { width: auto !important; height: 46px !important; display: flex; align-items: center; border-radius: var(--r3); background: var(--flaeche); box-shadow: 0 0 0 1px var(--kontur), var(--s1); }
+.mappe.zu .mappe-kopf { height: 46px; padding-right: 14px; }
+.mappe .abzeichen { position: static; margin: 0 0 0 2px; width: 20px; height: 20px; flex: none; }
+
+/* ---------- Karte ---------- */
+.karte { contain: layout style; border-radius: var(--r3); background: var(--flaeche); box-shadow: 0 0 0 1px var(--kontur), var(--s1); transition: box-shadow .14s ease-out, transform .14s ease-out; }
+.karte .innen { position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: inherit; }
+.karte:hover { box-shadow: 0 0 0 1px var(--kontur), var(--s1), var(--s2); transform: translateY(-1px) scale(1.01); z-index: 5000 !important; }
+.obj:focus-visible, .karte.fokus { outline: 2px solid var(--akzent); outline-offset: 2px; box-shadow: 0 0 0 1px var(--kontur), 0 0 0 7px var(--akzent-glow); z-index: 5001 !important; }
+.vorschau { position: relative; flex: 1 1 0; min-height: 42%; background: var(--vorschau-grund); overflow: hidden; }
+.vorschau img { position: absolute; left: 6px; top: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; display: block; }
+.vorschau .ik { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; color: #7B8497; stroke-width: 1.3; }
+.badge { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px 0 5px; border-radius: var(--r1); background: rgba(20,20,24,.62); color: #fff; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; pointer-events: none; }
+.badge .ik { width: 12px; height: 12px; stroke-width: 2; }
+.fuss { flex: 0 1 auto; max-height: 58%; overflow: hidden; padding: 9px 11px 10px; display: flex; flex-direction: column; gap: 3px; background: var(--flaeche); }
+.name { font-size: var(--sz-datei); font-weight: 500; line-height: 1.3; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-decoration: none; }
+a.name::after { content: ""; position: absolute; inset: 0; }
+a.name:hover { color: var(--akzent-text); }
+a.name:focus-visible { outline: none; }
+.meta { font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.kommentar { font-size: 11.5px; line-height: 1.35; color: var(--text2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.chip { position: relative; z-index: 1; height: 19px; padding: 0 7px; border: 0; border-radius: var(--r1); background: var(--akzent-tint); color: var(--akzent-text); font-size: 11px; line-height: 19px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+button.chip:hover { box-shadow: inset 0 0 0 1px var(--akzent); }
+.chip.mehr { cursor: default; background: var(--chip); color: var(--chip-text); }
+.aus { display: none !important; }
+.fuss > *, .link-text > * { flex: none; }      /* nichts schrumpft heimlich – sonst sieht passeKarte() den Überlauf nicht */
+.streifen::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); z-index: 2; }
+.defekt-hinweis { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text2); }
+.defekt-hinweis .ik { width: 13px; height: 13px; color: var(--o3); }
+.abzeichen { position: absolute; right: -8px; top: -8px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--c, var(--akzent)); color: var(--auf-ton); box-shadow: 0 0 0 2px var(--flaeche), var(--s1); z-index: 3; }
+.abzeichen .ik { width: 13px; height: 13px; stroke-width: 2; }
+[data-farbe] { --c: var(--ch); }
+:root[data-thema="dunkel"] [data-farbe] { --c: var(--cd); }
+
+/* Link-Karte */
+.link .innen { background: linear-gradient(135deg, color-mix(in srgb, var(--c, var(--akzent)) 13%, var(--flaeche)), var(--flaeche) 70%); }
+.banner { flex: none; background: var(--vorschau-grund); display: grid; place-items: center; overflow: hidden; }
+.banner img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.link-text { flex: 1; min-height: 0; padding: 10px 12px 10px 14px; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+.host { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text2); }
+.host span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host .ik { width: 14px; height: 14px; }
+.host img { width: 15px; height: 15px; border-radius: 3px; }
+.link .kommentar { -webkit-line-clamp: 3; line-clamp: 3; }
+.link .tags { margin-top: auto; }
+
+/* Finder-Ordner (Referenz) */
+.oref-kopf { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: color-mix(in srgb, var(--o3) 16%, transparent); font-weight: 600; font-size: var(--sz-datei); }
+.oref-kopf .ik { color: var(--o3); width: 16px; height: 16px; }
+.oref-liste { flex: 1; min-height: 0; margin: 0; padding: 8px 12px; list-style: none; overflow: hidden; display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
+.oref-liste li { display: flex; align-items: center; gap: 6px; height: 13.5px; color: var(--text); white-space: nowrap; }
+.oref-liste li span { overflow: hidden; text-overflow: ellipsis; }
+.oref-liste .ik { width: 12px; height: 12px; color: var(--text2); }
+.oref-liste li.ordner .ik { color: var(--o3); }
+.oref-liste .rest { color: var(--o3); font-weight: 600; }
+.oref-fuss { flex: none; padding: 7px 12px; font-size: 11px; color: var(--text2); display: flex; gap: 6px; align-items: center; border-top: 1px solid var(--trenner); }
+.oref-fuss .ik { width: 12px; height: 12px; }
+
+/* ---------- Notizen ---------- */
+.notiz { font-size: var(--sz-text); line-height: 1.38; overflow-wrap: anywhere; }
+.notiz.stil-2 { font-size: var(--sz-h1); font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
+.notiz.stil-1 { font-size: var(--sz-h2); font-weight: 600; line-height: 1.2; }
+.notiz.stil-3 { font-size: var(--sz-h3); font-weight: 600; line-height: 1.25; }
+.notiz .text { padding: 9px; color: var(--tinte, var(--text)); }
+.notiz.farbig { --z: var(--zh); }
+:root[data-thema="dunkel"] .notiz.farbig { --z: var(--zd); }
+.notiz.getoent { --tinte: var(--th); }
+:root[data-thema="dunkel"] .notiz.getoent { --tinte: var(--td); }
+.notiz.zettel { border-radius: 3px 3px 3px 3px; background: linear-gradient(180deg, rgba(255,255,255,.28), rgba(255,255,255,0) 40%, rgba(0,0,0,.05)), var(--z, #FBEBC6); color: var(--ink); box-shadow: 0 0 0 1px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.12), 0 6px 14px rgba(0,0,0,.10); overflow: hidden; }
+.notiz.zettel .text { padding: 11px 12px; color: var(--ink); }
+.notiz.zettel::after { content: ""; position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; background: linear-gradient(135deg, transparent 50%, rgba(0,0,0,.12) 50%); border-top-left-radius: 3px; }
+.notiz .z { min-height: 1.38em; margin: 0 0 4px; }
+.notiz .z.leer { min-height: 1em; }
+.notiz .li { display: flex; align-items: baseline; gap: 7px; }
+.notiz .li > i { flex: none; font-style: normal; }
+.notiz .haken { flex: none; width: .95em; height: .95em; border-radius: 3px; border: 1.5px solid currentColor; opacity: .72; position: relative; top: .12em; }
+.notiz .haken.an { background: var(--akzent); border-color: var(--akzent); opacity: 1; }
+.notiz .haken.an::after { content: ""; position: absolute; left: 22%; top: 6%; width: 28%; height: 52%; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.notiz .li.erledigt > span { opacity: .6; text-decoration: line-through; }
+.notiz a { color: var(--akzent-text); text-decoration: underline; text-underline-offset: 2px; }
+.notiz.zettel a { color: #3338B0; }
+.notiz code { font: .92em ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3em; border-radius: 4px; background: rgba(0,0,0,.07); }
+:root[data-thema="dunkel"] .notiz:not(.zettel) code { background: rgba(255,255,255,.10); }
+.notiz.abgeschnitten.zettel .text { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 26px), transparent); }
+
+/* ---------- Verbindungen ---------- */
+.verb .linie { fill: none; stroke: var(--linie); stroke-width: 1.6px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.verb .spitze { fill: var(--linie); }
+.verb.aktiv .linie { stroke: var(--akzent); stroke-width: 2.4px; }
+.verb.aktiv .spitze { fill: var(--akzent); }
+.verb .treff { fill: none; stroke: transparent; stroke-width: 14px; vector-effect: non-scaling-stroke; }
+.verb.gedimmt { opacity: .16; }
+.verb-label { position: absolute; transform: translate(-50%, -50%) scale(var(--gegen-l, 1)); padding: 3px 9px; border-radius: 99px; background: var(--paneel-fest); box-shadow: 0 0 0 1px var(--kontur), var(--s1); font-size: 10.5px; font-weight: 600; color: var(--text); white-space: nowrap; pointer-events: auto; }
+.verb-label.aktiv { color: var(--akzent-text); box-shadow: 0 0 0 1px var(--akzent), var(--s1); }
+/* Zu kurze Linie für Kapsel und Pfeilspitze: nur ein Punkt (8 px auf dem Bildschirm), die Kapsel erscheint beim Überfahren – wie in der App. */
+.verb-label.punkt:not(.aktiv) { transform: translate(-50%, -50%) scale(var(--gegen-p, 1)); font-size: 0; line-height: 0; padding: 4px; background: var(--linie); box-shadow: 0 0 0 1.5px var(--leinwand); }
+.verb-label.punkt:not(.aktiv)::before { content: ""; position: absolute; inset: -7px; }
+.verb-label.gedimmt { opacity: .16; }
+
+/* ---------- Suche / Fokus ---------- */
+.gedimmt:not(.verb):not(.verb-label) { opacity: .16; }
+.treffer { outline: 2px solid var(--akzent); outline-offset: 2px; }
+.treffer.aktuell { box-shadow: 0 0 0 1px var(--kontur), 0 0 0 7px var(--akzent-glow); }
+.weit .fuss .meta, .weit .fuss .kommentar, .weit .fuss .tags, .weit .link-text .kommentar, .weit .link-text .tags, .weit .oref-liste { display: none; }
+.weit .karte, .weit .notiz.zettel { transition: none; }
+.weit .verb-label:not(.aktiv) { display: none; }       /* Übersicht: nur Linien, Beschriftung erst beim Hineinzoomen oder Überfahren */
+
+/* ---------- Chrome ---------- */
+.paneel { background: var(--paneel); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); box-shadow: 0 0 0 1px var(--kontur), var(--s1), var(--s2); border-radius: var(--r3); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .paneel { background: var(--paneel-fest); } }
+#kopf { position: fixed; z-index: 10; left: 12px; right: 12px; top: 12px; display: flex; align-items: flex-start; gap: 10px; pointer-events: none; }
+#kopf > * { pointer-events: auto; }
+#reiter { display: flex; gap: 2px; padding: 3px; max-width: min(46vw, 640px); overflow-x: auto; scrollbar-width: none; border-radius: 13px; }
+#reiter::-webkit-scrollbar { display: none; }
+#reiter [role=tab] { height: 28px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--text2); font-size: 13px; font-weight: 500; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+#reiter [role=tab]:hover { color: var(--text); }
+#reiter [role=tab][aria-selected=true] { background: var(--akzent-tint); color: var(--akzent-text); }
+#reiter.einzeln [role=tab] { cursor: default; }
+.knopf { height: 30px; min-width: 30px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: var(--r2); background: transparent; color: var(--text2); cursor: pointer; font-size: 12.5px; font-weight: 500; }
+.knopf:hover { background: var(--chip); color: var(--text); }
+.knopf[aria-pressed=true], .knopf[aria-expanded=true] { background: var(--akzent-tint); color: var(--akzent-text); }
+.knopf.primaer { background: var(--akzent); color: var(--auf-ton); padding: 0 12px 0 10px; }
+:root[data-thema="hell"] .knopf.primaer { color: #fff; background: var(--akzent-text); }
+.knopf.primaer:hover { filter: brightness(1.08); background: var(--akzent); }
+:root[data-thema="hell"] .knopf.primaer:hover { background: var(--akzent-text); }
+:is(.knopf, [role=tab], .chip, .klappe, .menue button, a):focus-visible, #suche input:focus-visible { outline: 2px solid var(--akzent); outline-offset: 1px; }
+#suche { margin-left: auto; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 11px; width: min(300px, 30vw); min-width: 170px; border-radius: 12px; color: var(--text2); }
+#suche:focus-within { box-shadow: 0 0 0 2px var(--akzent), var(--s2); }
+#suche input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; }
+#suche input::placeholder { color: var(--text2); opacity: 1; }
+#suche input::-webkit-search-cancel-button { display: none; }
+kbd { font: 500 10.5px/1 var(--font); padding: 3px 5px; border-radius: 5px; background: var(--chip); color: var(--text2); }
+#treffer-zahl { font-size: 11px; font-weight: 600; color: var(--akzent-text); background: var(--akzent-tint); padding: 2px 7px; border-radius: 99px; white-space: nowrap; }
+#gruppe { display: flex; gap: 2px; padding: 2px; border-radius: 12px; }
+#zoomknopf { min-width: 58px; }
+#dock { position: fixed; z-index: 10; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: 16px; }
+#dock .trenn, .menue .trenn { width: 1px; height: 20px; margin: 0 4px; background: var(--trenner); }
+#seite { position: fixed; z-index: 9; left: 12px; top: 62px; width: 224px; max-height: calc(100% - 150px); display: flex; flex-direction: column; border-radius: var(--r3); }
+#seite header { display: flex; align-items: center; justify-content: space-between; padding: 9px 8px 5px 14px; font-size: 11.5px; font-weight: 600; color: var(--text2); }
+#seite ol { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto; }
+#seite li button { width: 100%; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border: 0; border-radius: var(--r2); background: transparent; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+#seite li button span.t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#seite li button:hover { background: var(--chip); }
+#seite li button[aria-current=true] { background: var(--akzent-tint); color: var(--akzent-text); font-weight: 600; }
+#seite .p { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+#seite.zu { width: auto; }
+#seite.zu ol, #seite.zu header span { display: none; }
+#seite.zu header { padding: 5px; }
+#seite[hidden] { display: none; }
+#minikarte { position: fixed; z-index: 9; right: 12px; bottom: 14px; padding: 6px; border-radius: var(--r3); }
+#minikarte svg { display: block; border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); cursor: crosshair; touch-action: none; }
+#minikarte .sicht { fill: var(--akzent-tint); stroke: var(--akzent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#minikarte[hidden] { display: none; }
+.menue { position: fixed; z-index: 30; min-width: 220px; padding: 5px; border-radius: var(--r3); background: var(--paneel-fest); box-shadow: 0 0 0 1px var(--kontur), var(--s2); }
+.menue button { width: 100%; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border: 0; border-radius: var(--r2); background: transparent; text-align: left; cursor: pointer; font-size: 13px; color: var(--text); }
+.menue button:hover, .menue button:focus-visible { background: var(--akzent-tint); }
+.menue button kbd { margin-left: auto; }
+.menue .trenn { width: auto; height: 1px; margin: 4px 6px; }
+#toast { position: fixed; z-index: 40; left: 50%; bottom: 78px; transform: translate(-50%, 8px); opacity: 0; padding: 8px 14px; border-radius: 99px; font-size: 12.5px; font-weight: 500; pointer-events: none; transition: opacity .18s, transform .18s; background: var(--paneel-fest); }
+#toast.an { opacity: 1; transform: translate(-50%, 0); }
+#leer, #fehler { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; z-index: 5; }
+#leer > div, #fehler > div { max-width: 440px; text-align: center; padding: 28px 30px; border-radius: var(--r4); }
+#leer h2, #fehler h2 { margin: 6px 0 8px; font-size: 20px; }
+#leer p, #fehler p { margin: 0; color: var(--text2); }
+#leer .ik, #fehler .ik { width: 36px; height: 36px; color: var(--akzent-text); }
+#hilfe { border: 0; padding: 0; border-radius: var(--r4); background: var(--paneel-fest); color: var(--text); width: min(560px, calc(100vw - 32px)); box-shadow: 0 0 0 1px var(--kontur), 0 24px 60px rgba(0,0,0,.35); }
+#hilfe::backdrop { background: rgba(0,0,0,.32); }
+#hilfe > div { padding: 22px 26px 20px; }
+#hilfe h2 { margin: 0 0 14px; font-size: 20px; font-weight: 600; }
+#hilfe dl { display: grid; grid-template-columns: max-content 1fr; gap: 7px 18px; margin: 0 0 14px; }
+#hilfe dt { white-space: nowrap; }
+#hilfe dt kbd { margin-right: 3px; }
+#hilfe dd { margin: 0; color: var(--text2); }
+#hilfe .fuss-info { padding-top: 12px; border-top: 1px solid var(--trenner); color: var(--text2); font-size: 12px; }
+#hilfe .zu { position: absolute; right: 12px; top: 12px; }
+
+/* ---------- Präsentation ---------- */
+#praes { position: fixed; z-index: 12; left: 50%; bottom: 18px; transform: translateX(-50%); display: none; align-items: center; gap: 6px; padding: 6px; border-radius: 18px; }
+#praes .pt { min-width: 170px; text-align: center; padding: 0 8px; font-weight: 600; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#praes .pz { font-size: 11px; color: var(--text2); font-weight: 500; display: block; line-height: 1.1; }
+#praes-titel { position: fixed; z-index: 12; left: 28px; top: 24px; display: none; font-size: 28px; font-weight: 600; letter-spacing: -.015em; text-shadow: 0 1px 0 var(--leinwand); pointer-events: none; }
+body.praes #kopf, body.praes #dock, body.praes #seite, body.praes #minikarte { display: none !important; }
+body.praes #praes { display: flex; }
+body.praes #praes-titel { display: block; }
+
+/* ---------- Bewegung reduzieren ---------- */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* ---------- Schmale Fenster ---------- */
+@media (max-width: 760px) {
+  #kopf { flex-wrap: wrap; }
+  #suche { width: auto; flex: 1; min-width: 120px; order: 3; margin-left: 0; }
+  #suche kbd { display: none; }
+  #reiter { max-width: 100%; order: 1; }
+  #gruppe { order: 2; margin-left: auto; }
+  #seite { top: 108px; }
+  #minikarte { display: none; }
+  #dock { max-width: calc(100vw - 16px); overflow-x: auto; }
+  #dock .opt { display: none; }
+}
+
+/* ---------- Drucken: ganze Leinwand auf eine Seite (Maße setzt das Skript als --bb-… / --dz) ---------- */
+#druckkopf { display: none; }
+@media print {
+  :root, :root[data-thema="dunkel"] { color-scheme: light; --leinwand: #fff; --flaeche: #fff; --erhoeht: #fff; --text: #1C1C1E; --text2: #5C5C66; --kontur: rgba(0,0,0,.12); --trenner: rgba(0,0,0,.1); --punkt: transparent; --linie: #80808A; --chip: rgba(0,0,0,.06); --chip-text: #4A4A54; --paneel-fest: #fff; --akzent-text: #4A4FD6; --o0: #7561E0; --o1: #168A93; --o2: #2F8B5A; --o3: #BE7A0C; --o4: #CC4A72; --o5: #5B6B82; --auf-ton: #fff; --s2: none; --gegen: var(--gegen-druck, 1); --gegen-l: var(--gegen-l-druck, 1); }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { height: auto; overflow: visible; background: #fff; }
+  #kopf, #dock, #seite, #minikarte, #praes, #praes-titel, .menue, #toast, #leer, #raster { display: none !important; }
+  #druckkopf { display: flex; justify-content: space-between; align-items: baseline; height: 26px; font-size: 12px; color: var(--text2); }
+  #druckkopf b { font-size: 14px; color: var(--text); }
+  #buehne { position: relative; inset: auto; overflow: hidden; width: calc(var(--bb-w, 800) * var(--dz) * 1px); height: calc(var(--bb-h, 600) * var(--dz) * 1px); break-inside: avoid; page-break-inside: avoid; }
+  #welt { transform: scale(var(--dz)) translate(calc(var(--bb-x, 0) * -1px), calc(var(--bb-y, 0) * -1px)) !important; }
+  .karte, .notiz.zettel { box-shadow: 0 0 0 1px rgba(0,0,0,.12) !important; }
+  .karte { transform: none !important; }
+  .gedimmt { opacity: 1 !important; }
+  .weit .fuss .meta, .weit .fuss .kommentar, .weit .fuss .tags, .weit .link-text .kommentar, .weit .link-text .tags, .weit .oref-liste { display: block; }
+  .weit .tags { display: flex; }
+  .weit .verb-label { display: block !important; }
+  .verb-label.punkt:not(.aktiv) { transform: translate(-50%, -50%) scale(var(--gegen-l, 1)); font-size: 10.5px; line-height: normal; padding: 3px 9px; background: var(--paneel-fest); box-shadow: 0 0 0 1px var(--kontur); }
+}
+</style>
+</head>
+<body>
+<noscript><p style="font:16px system-ui;padding:32px;max-width:560px">Dieser Betrachter braucht JavaScript. Bitte die Datei in einem Browser (Safari, Chrome, Firefox, Edge) öffnen – nicht in der Vorschau des Finders.</p></noscript>
+<style id="seitenstil" media="print">@page { size: A4 landscape; margin: 10mm; }</style>
+
+<h1 id="seitentitel" class="nur-sr"></h1>
+<div id="druckkopf"><b id="druck-titel"></b><span id="druck-info"></span></div>
+<main id="buehne" role="region" aria-label="Leinwand" aria-roledescription="Schwenk- und Zoomfläche" tabindex="0">
+  <div id="raster"></div>
+  <div id="welt"></div>
+</main>
+
+<header id="kopf">
+  <nav id="reiter" class="paneel" role="tablist" aria-label="Leinwände"></nav>
+  <search id="suche" class="paneel" role="search">
+    <svg class="ik" data-ik="lupe" aria-hidden="true"></svg>
+    <input id="q" type="search" placeholder="Suchen …" aria-label="In dieser Leinwand suchen (Name, Schlagworte, Kommentar, Notiztext)" autocomplete="off" spellcheck="false" enterkeyhint="search">
+    <span id="treffer-zahl" hidden></span>
+    <kbd id="suche-kbd">/</kbd>
+  </search>
+  <div id="gruppe" class="paneel" role="toolbar" aria-label="Ansicht">
+    <button class="knopf" id="zoomknopf" aria-haspopup="menu" aria-expanded="false" title="Zoom"><span class="num" id="zoomtext">100 %</span><svg class="ik" data-ik="chevD" style="width:12px;height:12px" aria-hidden="true"></svg></button>
+    <button class="knopf" id="themaknopf" aria-label="Erscheinungsbild wechseln" title="Erscheinungsbild: Automatisch / Hell / Dunkel (T)"><svg class="ik" data-ik="auto" aria-hidden="true"></svg></button>
+    <button class="knopf" id="mehrknopf" aria-haspopup="menu" aria-expanded="false" aria-label="Mehr" title="Mehr"><svg class="ik" data-ik="mehr" aria-hidden="true"></svg></button>
+  </div>
+</header>
+
+<aside id="seite" class="paneel" aria-label="Bereiche" hidden>
+  <header><span>Bereiche</span><button class="knopf" id="seiteknopf" aria-label="Bereiche einklappen" aria-expanded="true" title="Bereiche ein-/ausklappen (B)"><svg class="ik" data-ik="liste" aria-hidden="true"></svg></button></header>
+  <ol id="bereichsliste"></ol>
+</aside>
+
+<div id="dock" class="paneel" role="toolbar" aria-label="Werkzeuge">
+  <button class="knopf primaer" id="praesknopf" title="Präsentation: durch die Bereiche wandern (P)"><svg class="ik" data-ik="play" aria-hidden="true"></svg>Präsentieren</button>
+  <span class="trenn"></span>
+  <button class="knopf" id="kleiner" aria-label="Verkleinern" title="Verkleinern (−)"><svg class="ik" data-ik="minus" aria-hidden="true"></svg></button>
+  <button class="knopf" id="groesser" aria-label="Vergrößern" title="Vergrößern (+)"><svg class="ik" data-ik="plus" aria-hidden="true"></svg></button>
+  <button class="knopf" id="einpassen" aria-label="Alles einpassen" title="Alles einpassen (0)"><svg class="ik" data-ik="einpassen" aria-hidden="true"></svg></button>
+  <span class="trenn opt"></span>
+  <button class="knopf opt" id="kartenknopf" aria-label="Übersichtskarte" aria-pressed="true" title="Übersichtskarte ein-/ausblenden (M)"><svg class="ik" data-ik="karte" aria-hidden="true"></svg></button>
+</div>
+
+<div id="minikarte" class="paneel" aria-hidden="true"></div>
+
+<div id="praes" class="paneel" role="toolbar" aria-label="Präsentation">
+  <button class="knopf" id="pzurueck" aria-label="Voriger Bereich" title="Zurück (←)"><svg class="ik" data-ik="pfeilL" aria-hidden="true"></svg></button>
+  <div class="pt"><span class="pz num" id="praes-zahl"></span><span id="praes-name"></span></div>
+  <button class="knopf" id="pweiter" aria-label="Nächster Bereich" title="Weiter (→)"><svg class="ik" data-ik="pfeilR" aria-hidden="true"></svg></button>
+  <span class="trenn"></span>
+  <button class="knopf" id="pende" aria-label="Präsentation beenden" title="Beenden (Esc)"><svg class="ik" data-ik="x" aria-hidden="true"></svg></button>
+</div>
+<div id="praes-titel" aria-hidden="true"></div>
+
+<div id="leer" hidden><div class="paneel"><svg class="ik" data-ik="bereich" aria-hidden="true"></svg><h2>Diese Leinwand ist leer</h2><p>Hier liegen noch keine Karten, Notizen oder Bereiche.</p></div></div>
+<div id="fehler" hidden><div class="paneel"><svg class="ik" data-ik="warn" aria-hidden="true"></svg><h2 id="fehler-titel">Die Daten ließen sich nicht lesen</h2><p id="fehler-text"></p></div></div>
+<div id="toast" class="paneel" role="status" aria-live="polite"></div>
+<div id="ansage" class="nur-sr" role="status" aria-live="polite"></div>
+
+<dialog id="hilfe" aria-labelledby="hilfe-titel"><div>
+  <button class="knopf zu" id="hilfezu" aria-label="Schließen"><svg class="ik" data-ik="x" aria-hidden="true"></svg></button>
+  <h2 id="hilfe-titel">Bedienung</h2>
+  <dl>
+    <dt>Ziehen · <kbd>Leertaste</kbd> + Ziehen</dt><dd>Leinwand verschieben</dd>
+    <dt>Trackpad-Wischen</dt><dd>Verschieben</dd>
+    <dt><kbd>⌘</kbd>/<kbd>Strg</kbd> + Scrollen · Pinch</dt><dd>Zoomen (um den Mauszeiger)</dd>
+    <dt><kbd>+</kbd> <kbd>−</kbd> · <kbd>1</kbd> · <kbd>0</kbd></dt><dd>Zoomen · 100 % · alles einpassen</dd>
+    <dt><kbd>/</kbd> oder <kbd>⌘K</kbd></dt><dd>Suchen (Name, Schlagworte, Kommentar, Notiztext); <kbd>#tag</kbd> sucht Schlagworte</dd>
+    <dt><kbd>Enter</kbd> · <kbd>⇧ Enter</kbd></dt><dd>Nächster / voriger Treffer</dd>
+    <dt><kbd>P</kbd></dt><dd>Präsentation: <kbd>→</kbd> <kbd>←</kbd> wandern durch die Bereiche, <kbd>Esc</kbd> beendet</dd>
+    <dt><kbd>Tab</kbd> · Pfeiltasten</dt><dd>Objekte anspringen · Fläche verschieben</dd>
+    <dt><kbd>M</kbd> · <kbd>B</kbd> · <kbd>T</kbd></dt><dd>Übersichtskarte · Bereichsleiste · Erscheinungsbild</dd>
+    <dt><kbd>⌘P</kbd></dt><dd>Drucken: die ganze Leinwand auf einer Seite</dd>
+  </dl>
+  <div class="fuss-info" id="hilfe-info"></div>
+</div></dialog>
+
+<script id="daten" type="application/json">/*__DATEN__*/</script>
+<script>
+'use strict';
+(() => {
+/* ================= Hilfsfunktionen ================= */
+const NS = 'http://www.w3.org/2000/svg';
+const $ = (s, w = document) => w.querySelector(s);
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const num = (v, d = 0) => (typeof v === 'number' && isFinite(v)) ? v : d;
+const text = (v, d = '') => (typeof v === 'string') ? v : (v == null ? d : String(v));
+const klemme = (v, a, b) => Math.min(b, Math.max(a, v));
+const hexOk = h => (typeof h === 'string' && /^#[0-9a-fA-F]{6}$/.test(h)) ? h : null;
+const reduziert = matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ---- Farben: Kontrast (WCAG) ---- */
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgbHex = a => '#' + a.map(v => Math.round(klemme(v, 0, 255)).toString(16).padStart(2, '0')).join('');
+const lum = c => { const f = v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+const kontrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+const mische = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const LEINWAND = { hell: [246, 245, 242], dunkel: [22, 22, 24] };
+/** Färbt `hex` in Richtung Schwarz (hell) bzw. Weiß (dunkel), bis `ziel`:1 gegen den Grund erreicht ist. */
+function lesbar(hex, grund, ziel = 4.5) {
+  const c0 = hexRgb(hex), pol = lum(grund) < .3 ? [255, 255, 255] : [0, 0, 0];
+  for (let t = 0; t <= 1.001; t += .04) { const c = mische(c0, pol, t); if (kontrast(c, grund) >= ziel) return rgbHex(c); }
+  return rgbHex(pol);
+}
+const pastell = (hex, t) => rgbHex(mische(hexRgb(hex), [255, 255, 255], t));
+const TON_HELL = ['#7561E0', '#168A93', '#2F8B5A', '#BE7A0C', '#CC4A72', '#5B6B82'];
+const TON_DUNKEL = ['#A596F7', '#4CC3CB', '#6CC796', '#EBB04E', '#F08BA8', '#98A8BE'];
+/** Farbpaar eines Objekts: aufgelöste Hex-Werte aus dem Export, sonst Palette nach Index. */
+function farbpaar(o) {
+  const i = ((Math.trunc(num(o.farbe)) % 6) + 6) % 6;
+  const h = hexOk(o.farbHell), d = hexOk(o.farbDunkel) || h;
+  return { h: h || TON_HELL[i], d: d || (h ? h : TON_DUNKEL[i]), eigen: !!h };
+}
+
+/* ================= Symbole (eigene schlichte Strichsymbole; KEINE SF Symbols) ================= */
+const DOC = '<path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13.5 3.5V8H18"/>';
+const ORDNER = '<path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>';
+const GLOBUS = '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>';
+const WARN = '<path d="M12 4l9 16H3z"/><path d="M12 10v4.5"/><circle class="f" cx="12" cy="17.3" r=".9"/>';
+const KARTE = '<path d="M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>';
+const DRUCK = '<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/>';
+const INFO = '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle class="f" cx="12" cy="7.8" r="1"/>';
+const FRAGE = '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.7-1.5 1.2-1.5 2.5"/><circle class="f" cx="12" cy="17" r="1"/>';
+const LINK = '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>';
+const IK = {
+  /* Oberfläche */
+  lupe: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
+  einpassen: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>', karte: KARTE, x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  sonne: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
+  mond: '<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>', auto: '<circle cx="12" cy="12" r="8.2"/><path class="f" d="M12 3.8a8.2 8.2 0 010 16.4z"/>',
+  drucken: DRUCK, play: '<path class="f" d="M8 5.5v13l11-6.5z"/>', pfeilL: '<path d="M14.5 6l-6 6 6 6"/>', pfeilR: '<path d="M9.5 6l6 6-6 6"/>', chevD: '<path d="M6 9.5l6 6 6-6"/>',
+  mehr: '<circle class="f" cx="5.5" cy="12" r="1.7"/><circle class="f" cx="12" cy="12" r="1.7"/><circle class="f" cx="18.5" cy="12" r="1.7"/>', hilfe: FRAGE,
+  extern: '<path d="M8 16L17 7M9 7h8v8"/>', liste: '<path d="M4 7h16M4 12h16M4 17h10"/>', bereich: '<rect x="4" y="5" width="16" height="14" rx="3" stroke-dasharray="3 2.6"/>',
+  warn: WARN, laufwerk: '<rect x="3.5" y="13" width="17" height="6.5" rx="2"/><circle class="f" cx="16.5" cy="16.2" r="1"/><path d="M5.5 13l2-7.5h9l2 7.5"/>',
+  punkt: '<circle class="f" cx="12" cy="12" r="5"/>',
+  /* Dateitypen */
+  pdf: DOC + '<path d="M9.5 15h5M9.5 17.5h3"/>', bild: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.5-4.5 3.5 3.5 2.5-2.5 4.5 4.5"/>',
+  vektor: '<path d="M12 3.5l5.5 8-5.5 9-5.5-9z"/><circle cx="12" cy="11" r="1.5"/><path d="M12 12.5v8"/>', indesign: DOC + '<path d="M12.5 12v5M10 14.5h5"/>',
+  idml: DOC + '<path d="M11 12.5l-2 2.5 2 2.5M14.5 12.5l2 2.5-2 2.5"/>', text: DOC + '<path d="M9.5 12.5h5M9.5 15h5M9.5 17.5h3"/>',
+  office: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 10h16M4 14.5h16M10 10v9"/>', sonstiges: DOC, ordner: ORDNER, globus: GLOBUS, link: LINK,
+  /* Symbolkatalog (SF-Symbol-Name → eigenes Abbild; Namen ohne ".fill" gelten für beide Varianten) */
+  'checkmark.circle.fill': '<circle cx="12" cy="12" r="8.6"/><path d="M8 12.3l2.8 2.8 5.2-5.8"/>',
+  'star.fill': '<path class="f" d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>',
+  'flag.fill': '<path d="M6 21V4"/><path class="f" d="M6 4.5h11l-2.5 4 2.5 4H6z"/>', 'exclamationmark.triangle.fill': WARN,
+  'clock.fill': '<circle cx="12" cy="12" r="9"/><path d="M12 7v5.5l3.5 2"/>', 'lock.fill': '<rect class="f" x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/>',
+  'hand.thumbsup.fill': '<path d="M8 11v9H5v-9z"/><path d="M8 11l3.5-7c1.4 0 2.3 1.2 2 2.6L13 10h5.5a1.8 1.8 0 011.8 2.1l-1.2 6.2A2 2 0 0117.1 20H8"/>',
+  'bolt.fill': '<path class="f" d="M13.5 2.5L5 13.5h6l-1 8 8.5-11h-6z"/>', hourglass: '<path d="M7 3.5h10M7 20.5h10M8 3.5c0 4 4 4.5 4 8.5s-4 4.5-4 8.5M16 3.5c0 4-4 4.5-4 8.5s4 4.5 4 8.5"/>',
+  'xmark.octagon.fill': '<path d="M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z"/><path d="M9 9l6 6M15 9l-6 6"/>',
+  'doc.fill': DOC, pencil: '<path d="M15.5 5l3.5 3.5L8.5 19H5v-3.5z"/><path d="M13.5 7l3.5 3.5"/>',
+  'camera.fill': '<path d="M4.5 8h3l1.5-2.5h6L16.5 8h3A1.5 1.5 0 0121 9.5v8a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 17.5v-8A1.5 1.5 0 014.5 8z"/><circle cx="12" cy="13.2" r="3.4"/>',
+  'paintpalette.fill': '<path d="M12 3.5a8.5 8.5 0 100 17c1.4 0 2-.9 2-1.8 0-1.2-1-1.6-1-2.7 0-.9.7-1.5 1.7-1.5H17a3.5 3.5 0 003.5-3.5C20.5 6.7 16.8 3.5 12 3.5z"/><circle class="f" cx="8" cy="10" r="1.1"/><circle class="f" cx="11.5" cy="7.3" r="1.1"/><circle class="f" cx="15.8" cy="8.5" r="1.1"/>',
+  'printer.fill': DRUCK, scissors: '<circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M8.5 8L20 18.5M8.5 16L20 5.5"/>',
+  'ruler.fill': '<rect x="2.5" y="8.5" width="19" height="7" rx="1.5" transform="rotate(-35 12 12)"/><path d="M7.6 15.4l-1-1.2M10.3 13.4l-.7-.9M13 11.4l-1-1.2M15.8 9.3l-.7-.9"/>',
+  'briefcase.fill': '<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V6a1.5 1.5 0 011.5-1.5h3A1.5 1.5 0 0115 6v1.5M3.5 13h17"/>',
+  'lightbulb.fill': '<path d="M9 18h6M10 21h4M12 3.5a6 6 0 00-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0012 3.5z"/>',
+  'wrench.and.screwdriver.fill': '<path d="M14.5 5.5a4 4 0 00-5 5l-6 6a2 2 0 003 3l6-6a4 4 0 005-5l-2.5 2.5-2-.5-.5-2z"/>',
+  'tag.fill': '<path d="M3.5 12.5V5.5a2 2 0 012-2h7l8 8a2 2 0 010 2.8l-6.2 6.2a2 2 0 01-2.8 0z"/><circle class="f" cx="8.5" cy="8.5" r="1.3"/>',
+  'bookmark.fill': '<path class="f" d="M7 3.5h10a1 1 0 011 1V21l-6-4.5L6 21V4.5a1 1 0 011-1z"/>',
+  'heart.fill': '<path class="f" d="M12 20.5s-8-4.8-8-10.4A4.5 4.5 0 0112 7.6a4.5 4.5 0 018 2.5c0 5.6-8 10.4-8 10.4z"/>',
+  'pin.fill': '<path d="M9 3.5h6l-1 5 3 3.5v1.5H7V12l3-3.5zM12 13.5V21"/>', mappin: '<path d="M12 21s6.5-6 6.5-11a6.5 6.5 0 10-13 0c0 5 6.5 11 6.5 11z"/><circle class="f" cx="12" cy="10" r="2.3"/>',
+  'tray.fill': '<path d="M3.5 13.5l2.5-8h12l2.5 8v5a1.5 1.5 0 01-1.5 1.5h-14a1.5 1.5 0 01-1.5-1.5zM3.5 13.5H9l1 2.5h4l1-2.5h5.5"/>',
+  'archivebox.fill': '<rect x="3.5" y="4" width="17" height="5" rx="1.2"/><path d="M5 9v9.5A1.5 1.5 0 006.5 20h11a1.5 1.5 0 001.5-1.5V9M10 13h4"/>',
+  paperclip: '<path d="M19 11.5l-7 7a4.5 4.5 0 01-6.4-6.4l7.6-7.6a3 3 0 014.2 4.2l-7.5 7.5a1.5 1.5 0 01-2.1-2.1l6.8-6.8"/>',
+  'list.bullet': '<circle class="f" cx="5" cy="7" r="1.2"/><circle class="f" cx="5" cy="12" r="1.2"/><circle class="f" cx="5" cy="17" r="1.2"/><path d="M9.5 7H20M9.5 12H20M9.5 17H20"/>',
+  'folder.fill': ORDNER, 'bubble.left.fill': '<path d="M5.5 4.5h13A2 2 0 0120.5 6.5V15a2 2 0 01-2 2H11l-4.5 3.5V17h-1a2 2 0 01-2-2V6.5a2 2 0 012-2z"/>',
+  'envelope.fill': '<rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="M3.5 7.5l8.5 6 8.5-6"/>',
+  'phone.fill': '<path d="M6.5 3.5h3l1.5 4-2 1.5a11 11 0 006 6l1.5-2 4 1.5v3a2 2 0 01-2 2A15.5 15.5 0 014.5 5.5a2 2 0 012-2z"/>',
+  'person.fill': '<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20c.5-4 3.5-6 7.5-6s7 2 7.5 6"/>',
+  'person.2.fill': '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.4-3.4 2.7-5 6-5s5.6 1.6 6 5"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2c3 0 4.8 1.4 5.2 4.5"/>',
+  'megaphone.fill': '<path d="M4 10.5v3l9 4.5V6zM13 8.5c3.5 0 6 1.5 6 3.5s-2.5 3.5-6 3.5M6.5 14.5l1.2 5h2.3l-1-4.2"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  globe: GLOBUS, 'map.fill': KARTE, 'house.fill': '<path d="M4 11.5L12 4l8 7.5V19a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 19zM10 20.5v-5.5h4v5.5"/>',
+  'building.2.fill': '<rect x="4.5" y="4" width="9" height="16.5" rx="1.2"/><path d="M13.5 9.5H18a1.5 1.5 0 011.5 1.5v9.5h-6M8 8h2M8 12h2M8 16h2"/>',
+  'car.fill': '<path d="M5 15.5l1.5-5a2 2 0 011.9-1.4h7.2a2 2 0 011.9 1.4l1.5 5"/><rect x="3.5" y="15" width="17" height="4" rx="1.5"/><circle class="f" cx="7.5" cy="17" r=".9"/><circle class="f" cx="16.5" cy="17" r=".9"/>',
+  'location.fill': '<path class="f" d="M4 11.5L20 4l-7.5 16-1.8-6.7z"/>', 'arrow.right': '<path d="M4.5 12h15M13.5 6l6 6-6 6"/>', 'arrow.up.right': '<path d="M7 17L17 7M9 7h8v8"/>',
+  'circle.fill': '<circle class="f" cx="12" cy="12" r="7"/>', 'square.fill': '<rect class="f" x="5" y="5" width="14" height="14" rx="2.5"/>',
+  'triangle.fill': '<path class="f" d="M12 4.5L20.5 19h-17z"/>', 'diamond.fill': '<path class="f" d="M12 3.5l8.5 8.5-8.5 8.5L3.5 12z"/>',
+  'seal.fill': '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.8"/>', number: '<path d="M9.5 4.5l-1.5 15M16 4.5l-1.5 15M5 9h15M4 15h15"/>',
+  'questionmark.circle.fill': FRAGE, 'info.circle.fill': INFO,
+};
+function ik(name, extra) {
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ik' + (extra ? ' ' + extra : ''));
+  s.innerHTML = IK[name] || IK.punkt;            // nur eingebaute Konstanten – nie Daten aus dem Export
+  return s;
+}
+const setzeIkon = (svg, name) => { svg.innerHTML = IK[name] || IK.punkt; };
+document.querySelectorAll('svg[data-ik]').forEach(s => { s.setAttribute('viewBox', '0 0 24 24'); setzeIkon(s, s.dataset.ik); });
+
+/* ================= Daten laden ================= */
+const KAT = { pdf: ['PDF', 'pdf'], bild: ['Bild', 'bild'], vektor: ['Vektor', 'vektor'], indesign: ['InDesign', 'indesign'], idml: ['IDML', 'idml'], text: ['Text', 'text'], office: ['Office', 'office'], sonstiges: ['Datei', 'sonstiges'], ordnerExtern: ['Ordner', 'ordner'], weblink: ['Link', 'globus'] };
+let D = null;
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('an'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('an'), 2600); };
+const ansage = (m) => { $('#ansage').textContent = ''; setTimeout(() => { $('#ansage').textContent = m; }, 30); };
+
+function zeigeFehler(titel, msg) { $('#fehler-titel').textContent = titel; $('#fehler-text').textContent = msg; $('#fehler').hidden = false; $('#kopf').hidden = $('#dock').hidden = true; }
+function ladeText(roh) {
+  roh = (roh || '').trim();
+  if (!roh || roh.startsWith('/*')) return null;            // Platzhalter nicht ersetzt
+  return JSON.parse(roh);
+}
+const zeiten = {};
+function starte(daten) {
+  if (!daten || daten.format !== 'fundus-leinwand') throw new Error('Das ist keine FUNDUS-Leinwand (format ≠ „fundus-leinwand“).');
+  if (num(daten.version) > 1) throw new Error('Diese Datei stammt aus einer neueren FUNDUS-Version (Schema ' + daten.version + '). Bitte einen aktuellen Betrachter verwenden.');
+  if (!Array.isArray(daten.boards) || !daten.boards.length) throw new Error('Die Datei enthält keine Leinwand.');
+  D = daten;
+  const s = D.schrift || {};
+  const wurzel = document.documentElement.style;
+  [['text', 16], ['h1', 34], ['h2', 24], ['h3', 19]].forEach(([k, d]) => wurzel.setProperty('--sz-' + k, klemme(num(s[k], d), 8, 120) + 'px'));
+  wurzel.setProperty('--sz-mappe', klemme(num(s.mappenTitel, 12.5), 8, 40) + 'px'); wurzel.setProperty('--sz-datei', klemme(num(s.dateiname, 12.5), 8, 40) + 'px');
+  document.title = text(D.titel) || 'FUNDUS – Leinwand';
+  $('#druck-titel').textContent = $('#seitentitel').textContent = document.title;
+  const t0 = performance.now(); B_LISTE = D.boards.map(normBoard); zeiten.normalisieren = performance.now() - t0;
+  baueReiter();
+  const p = parameter();
+  let start = B_LISTE.findIndex(b => String(b.id) === (p.get('b') ?? String(D.aktiv)));
+  const t1 = performance.now(); wechsleBoard(start < 0 ? 0 : start, true); zeiten.aufbau = performance.now() - t1;
+  wendeParameterAn(p);
+}
+
+/* ================= Normalisieren ================= */
+let B_LISTE = [], B = null;
+function box(o) { return { x: num(o.x), y: num(o.y), breite: Math.max(1, num(o.breite, 100)), hoehe: Math.max(1, num(o.hoehe, 100)) }; }
+function normBoard(b) {
+  const sorted = (a, f) => (Array.isArray(a) ? a : []).map(f);
+  const nb = {
+    id: b.id, name: text(b.name, 'Leinwand'), kamera: b.kamera || null,
+    bereiche: sorted(b.bereiche, o => ({ ...box(o), id: o.id, art: 'bereich', name: text(o.name, 'Bereich'), farbe: o.farbe, farbHell: o.farbHell, farbDunkel: o.farbDunkel, reihenfolge: num(o.reihenfolge) })).sort((a, c) => a.reihenfolge - c.reihenfolge || num(a.id) - num(c.id)),
+    mappen: sorted(b.mappen, o => ({ ...box(o), id: o.id, art: 'mappe', name: text(o.name, 'Mappe'), eingeklappt: !!o.eingeklappt, farbe: o.farbe, farbHell: o.farbHell, farbDunkel: o.farbDunkel, symbol: text(o.symbol) })),
+    karten: sorted(b.karten, o => ({ ...o, ...box(o), art: 'karte', name: text(o.name), kategorie: KAT[o.kategorie] ? o.kategorie : 'sonstiges', tags: Array.isArray(o.tags) ? o.tags.map(String) : [] })),
+    notizen: sorted(b.notizen, o => ({ ...box(o), id: o.id, art: 'notiz', text: text(o.text), stil: Math.trunc(num(o.stil)), zettel: !!o.zettel, farbe: o.farbe, farbHell: o.farbHell, farbDunkel: o.farbDunkel, mappe: o.mappe, symbol: text(o.symbol) })),
+    verbindungen: sorted(b.verbindungen, o => ({ id: o.id, von: o.von || {}, nach: o.nach || {}, label: text(o.label) })),
+  };
+  nb.idx = { karte: new Map(nb.karten.map(k => [k.id, k])), mappe: new Map(nb.mappen.map(k => [k.id, k])), notiz: new Map(nb.notizen.map(k => [k.id, k])) };
+  nb.kam = null;
+  return nb;
+}
+const mappeZu = (id) => { const m = id != null && B.idx.mappe.get(id); return !!(m && m.eingeklappt); };
+const verborgen = (o) => mappeZu(o.mappe);
+
+/* ================= Geometrie der Verbindungen (1:1 wie AppModell.linienGeometrie) ================= */
+// Docken mittig an den einander zugewandten Kanten an (Pfeilspitze trifft die Kante rechtwinklig); die größere Lücke bestimmt die Achse,
+// übereinanderliegende Objekte verbinden sich oben/unten statt in einer Schleife seitlich.
+function geometrie(ra, rb) {
+  const lx = Math.max(ra.x, rb.x) - Math.min(ra.x + ra.w, rb.x + rb.w), ly = Math.max(ra.y, rb.y) - Math.min(ra.y + ra.h, rb.y + rb.h);
+  const mxa = ra.x + ra.w / 2, mxb = rb.x + rb.w / 2, mya = ra.y + ra.h / 2, myb = rb.y + rb.h / 2;
+  const waagerecht = (lx > 0 || ly > 0) ? lx >= ly : Math.abs(mxb - mxa) >= Math.abs(myb - mya);
+  let p0, p3, c1, c2;
+  if (waagerecht) {
+    const rechts = mxb >= mxa;
+    p0 = { x: rechts ? ra.x + ra.w : ra.x, y: mya }; p3 = { x: rechts ? rb.x : rb.x + rb.w, y: myb };
+    const zug = Math.max(45, Math.abs(p3.x - p0.x) * 0.45);
+    c1 = { x: p0.x + (rechts ? zug : -zug), y: p0.y }; c2 = { x: p3.x + (rechts ? -zug : zug), y: p3.y };
+  } else {
+    const unten = myb >= mya;
+    p0 = { x: mxa, y: unten ? ra.y + ra.h : ra.y }; p3 = { x: mxb, y: unten ? rb.y : rb.y + rb.h };
+    const zug = Math.max(45, Math.abs(p3.y - p0.y) * 0.45);
+    c1 = { x: p0.x, y: p0.y + (unten ? zug : -zug) }; c2 = { x: p3.x, y: p3.y + (unten ? -zug : zug) };
+  }
+  const mitte = { x: (p0.x + 3 * c1.x + 3 * c2.x + p3.x) / 8, y: (p0.y + 3 * c1.y + 3 * c2.y + p3.y) / 8 };
+  return { p0, c1, c2, p3, mitte };
+}
+function rechteckVon(r) {
+  if (!r) return null;
+  if (r.art === 'karte' || r.art === 'notiz') { const o = B.idx[r.art].get(r.id); return (!o || verborgen(o)) ? null : { x: o.x, y: o.y, w: o.breite, h: o.hoehe }; }
+  if (r.art === 'mappe') { const m = B.idx.mappe.get(r.id); return m ? { x: m.x, y: m.y, w: m.eingeklappt ? (m.kw || m.breite) : m.breite, h: m.eingeklappt ? 46 : m.hoehe } : null; }
+  return null;
+}
+function inhaltRechteck() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y, w, h) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h); };
+  B.karten.forEach(o => { if (!verborgen(o)) add(o.x, o.y, o.breite, o.hoehe); });
+  B.notizen.forEach(o => { if (!verborgen(o)) add(o.x, o.y, o.breite, o.hoehe); });
+  B.mappen.forEach(o => add(o.x, o.y, o.eingeklappt ? (o.kw || o.breite) : o.breite, o.eingeklappt ? 46 : o.hoehe));
+  B.bereiche.forEach(o => add(o.x, o.y, o.breite, o.hoehe));
+  return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/* ================= Welt aufbauen ================= */
+const buehne = $('#buehne'), welt = $('#welt'), raster = $('#raster');
+let L = {}, beobachter = null;
+const ptx = (o) => `left:${o.x}px;top:${o.y}px;width:${o.breite}px;height:${o.hoehe}px;`;
+function farbeAn(e, o, eigeneNurBeiHex) {
+  const f = farbpaar(o);
+  if (eigeneNurBeiHex && !f.eigen) return f;
+  e.dataset.farbe = '1'; e.style.setProperty('--ch', f.h); e.style.setProperty('--cd', f.d);
+  return f;
+}
+const sicherURL = (u, erlaubt = ['http:', 'https:', 'mailto:']) => { try { const x = new URL(u); return erlaubt.includes(x.protocol) ? x.href : null; } catch { return null; } };
+const bildOk = (s) => typeof s === 'string' && /^data:image\/(jpeg|png|webp|gif);base64,/.test(s.slice(0, 40));
+// HTML/SVG/XML aus dem Paket zum Speichern anbieten statt im Ursprung der Seite zu öffnen: Läge das Paket auf einem Webserver, liefe ein Skript darin mit den Rechten der Seite.
+const aktivInhalt = (h) => /\.(?:x?html?|svg|xml)(?:[?#]|$)/i.test(h);
+const dateiHref = (p) => typeof p === 'string' && p && !/^[a-z][a-z0-9+.-]*:/i.test(p) && !p.startsWith('/') && !p.split('/').includes('..') ? p.split('/').map(encodeURIComponent).join('/') + (p.endsWith('/') ? '/' : '') : null;
+const groesseText = (b) => b > 0 ? (b >= 1e9 ? (b / 1e9).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' GB' : b >= 1e6 ? (b / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' MB' : Math.max(1, Math.round(b / 1e3)).toLocaleString('de-DE') + ' KB') : '';
+const hostVon = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+
+function symbolAbzeichen(o, farbe) {
+  if (!o.symbol) return null;
+  const a = el('span', 'abzeichen'); a.title = 'Symbol: ' + o.symbol.replace(/\.fill$/, ''); a.append(ik(o.symbol));
+  if (farbe) { a.dataset.farbe = '1'; a.style.setProperty('--ch', farbe.h); a.style.setProperty('--cd', farbe.d); }
+  return a;
+}
+function tagChips(o) {
+  if (!o.tags.length) return null;
+  const w = el('div', 'tags');
+  o.tags.slice(0, 3).forEach(t => { const c = el('button', 'chip', '#' + t); c.type = 'button'; c.dataset.tag = t; c.title = 'Nach „' + t + '“ filtern'; w.append(c); });
+  if (o.tags.length > 3) { const m = el('span', 'chip mehr', '+' + (o.tags.length - 3)); m.title = o.tags.slice(3).join(', '); w.append(m); }
+  return w;
+}
+function bildLazy(img, uri) {
+  img.decoding = 'async'; img.alt = '';
+  if (!beobachter) { img.src = uri; return; }
+  img._uri = uri; beobachter.observe(img);
+}
+
+function bauBereich(o) {
+  const e = el('section', 'obj bereich'); e.style.cssText = ptx(o); farbeAn(e, o); e.dataset.id = o.id;
+  e.setAttribute('aria-label', 'Bereich: ' + o.name);
+  const t = el('div', 'bereich-titel'); t.append(ik('bereich'), el('span', null, o.name)); e.append(t);
+  return o.el = e;
+}
+function bauMappe(o) {
+  const e = el('div', 'obj mappe' + (o.eingeklappt ? ' zu' : '')); o.el = e; e.style.cssText = ptx(o); const f = farbeAn(e, o); e.dataset.id = o.id; e.setAttribute('role', 'group'); e.tabIndex = 0;
+  const kopf = el('div', 'mappe-kopf');
+  const k = el('button', 'klappe'); k.type = 'button'; k.append(ik('chevD')); k.addEventListener('click', () => klappe(o));
+  kopf.append(k, ik('ordner'));
+  const a = symbolAbzeichen(o, f); if (a) kopf.append(a);
+  const n = el('span', 'name', o.name), z = el('span', 'zaehler num'); kopf.append(n, z); e.append(kopf);
+  o.kn = k; o.zz = z; o.nn = n; mappeText(o);
+  return o.el = e;
+}
+function mappeText(o) {
+  const anzahl = B.karten.filter(k => k.mappe === o.id).length;       // wie die App: nur Karten zählen
+  o.zz.textContent = anzahl;
+  o.kn.setAttribute('aria-expanded', String(!o.eingeklappt));
+  o.kn.setAttribute('aria-label', 'Mappe „' + o.name + '“ ' + (o.eingeklappt ? 'aufklappen' : 'einklappen'));
+  o.kn.title = o.eingeklappt ? 'Aufklappen' : 'Einklappen';
+  o.el.setAttribute('aria-label', 'Mappe ' + o.name + ', ' + anzahl + ' Karten, ' + (o.eingeklappt ? 'eingeklappt' : 'ausgeklappt'));
+}
+function bauKarte(o) {
+  const link = o.kategorie === 'weblink', ordner = o.kategorie === 'ordnerExtern';
+  const e = el('article', 'obj karte' + (link ? ' link' : ordner ? ' ordner-ref' : ' datei')); e.style.cssText = ptx(o); e.dataset.id = o.id; e.tabIndex = 0;
+  const innen = el('div', 'innen'); e.append(innen);
+  const farbe = farbeAn(e, o, true);
+  const url = link ? sicherURL(o.url) : null, href = (!link) ? dateiHref(o.datei) : null;
+  const [katName, katIcon] = KAT[o.kategorie];
+  let beschr = (link ? 'Link: ' : katName + ': ') + o.name;
+
+  if (link) {
+    e.classList.add('streifen');    // Standard-Weblink ohne eigene Farbe: Petrol wie in der App
+    if (!o.farbHell) { e.dataset.farbe = '1'; e.style.setProperty('--ch', 'var(--o1)'); e.style.setProperty('--cd', 'var(--o1)'); }
+    const banner = bildOk(o.vorschau) && o.vorschauArt === 'banner', mass = Array.isArray(o.vorschauMass) ? o.vorschauMass : [1200, 630];
+    if (banner) {
+      const b = el('div', 'banner'), img = el('img'); b.style.height = Math.min(150, o.breite * Math.min(num(mass[1], 1) / Math.max(1, num(mass[0], 1)), .62)) + 'px'; bildLazy(img, o.vorschau); b.append(img); innen.append(b);
+    }
+    const t = el('div', 'link-text'), h = el('div', 'host');
+    if (!banner) { if (bildOk(o.vorschau)) { const i = el('img'); bildLazy(i, o.vorschau); h.append(i); } else h.append(ik('globus')); }
+    h.append(el('span', null, url ? hostVon(url) : text(o.url)), ik('extern'));
+    t.append(h);
+    let n;
+    if (url) { n = el('a', 'name', o.name); n.href = url; n.target = '_blank'; n.rel = 'noopener noreferrer'; n.title = url; } else n = el('div', 'name', o.name);
+    t.append(n);
+    if (o.kommentar) t.append(el('div', 'kommentar', o.kommentar));
+    const c = tagChips(o); if (c) t.append(c);
+    innen.append(t); if (url) beschr += ' (' + hostVon(url) + ')';
+  } else if (ordner) {
+    const k = el('div', 'oref-kopf'); k.append(ik('ordner'), el('span', 'name', o.name)); innen.append(k);
+    const liste = el('ul', 'oref-liste'), inh = o.inhalt || {}, eintr = Array.isArray(inh.eintraege) ? inh.eintraege : [], zeilen = Math.max(3, Math.floor((o.hoehe - 104) / 16.5));
+    eintr.slice(0, zeilen).forEach(x => { const li = el('li', x.ordner ? 'ordner' : ''); li.append(ik(x.ordner ? 'ordner' : 'sonstiges'), el('span', null, text(x.name))); liste.append(li); });
+    if (num(inh.anzahl) > zeilen) liste.append(el('li', 'rest', '+ ' + (num(inh.anzahl) - zeilen) + ' weitere'));
+    innen.append(liste);
+    const f = el('div', 'oref-fuss'); f.append(ik('laufwerk'), el('span', null, num(inh.anzahl, eintr.length) + ' Objekte · Ordner'));
+    if (o.defekt) f.append(ik('warn'));
+    innen.append(f);
+    if (href) { const a = el('a', 'name nur-sr', o.name + ' öffnen'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; if (aktivInhalt(href)) a.setAttribute('download', ''); k.querySelector('.name').replaceWith(a); a.className = 'name'; a.textContent = o.name; }
+  } else {
+    const v = el('div', 'vorschau');
+    if (bildOk(o.vorschau)) { const img = el('img'); const m = o.vorschauMass; if (Array.isArray(m)) { img.width = num(m[0]); img.height = num(m[1]); } bildLazy(img, o.vorschau); v.append(img); } else v.append(ik(katIcon));
+    innen.append(v);
+    const bd = el('span', 'badge'); bd.append(ik(katIcon), document.createTextNode(o.endung ? o.endung.toUpperCase() : katName)); innen.append(bd);
+    const f = el('div', 'fuss');
+    const bruch = o.name.replace(/([_-])(?=[^_-])/g, '$1\u200b').replace(/(?=\.[^.]*$)/, '\u200b');    // Umbruch an _ - und vor der Endung statt mitten im Wort
+    let n; if (href) { n = el('a', 'name', bruch); n.href = href; n.target = '_blank'; n.rel = 'noopener noreferrer'; if (aktivInhalt(href)) { n.setAttribute('download', ''); n.title = 'Datei speichern'; } else n.title = 'Datei öffnen'; } else n = el('div', 'name', bruch);
+    f.append(n);
+    const meta = [groesseText(num(o.groesse)), (o.endung || katName).toUpperCase()].filter(Boolean).join(' · ');
+    f.append(el('div', 'meta', meta));
+    if (o.defekt) { const d = el('div', 'defekt-hinweis'); d.append(ik('warn'), document.createTextNode('Original beim Export nicht gefunden')); f.append(d); }
+    if (o.kommentar) f.append(el('div', 'kommentar', o.kommentar));
+    const c = tagChips(o); if (c) f.append(c);
+    innen.append(f);
+  }
+  const ab = symbolAbzeichen(o, farbe.eigen ? farbe : null); if (ab) e.append(ab);
+  if (o.tags.length) beschr += '. Schlagworte: ' + o.tags.join(', ');
+  if (o.kommentar) beschr += '. Kommentar: ' + o.kommentar;
+  e.setAttribute('aria-label', beschr);
+  if (o.kommentar && !link) e.title = o.kommentar;
+  o.suche = (o.name + ' ' + o.tags.join(' ') + ' ' + text(o.kommentar) + ' ' + text(o.endung) + ' ' + (link && o.url ? hostVon(o.url) : '')).toLowerCase();
+  return o.el = e;
+}
+
+/* ---- Notiztext: Markdown-Teilmenge, nur DOM-Knoten (kein innerHTML) ---- */
+const INLINE = /\*\*(.+?)\*\*|\*(.+?)\*|`([^`]+)`|~~(.+?)~~|\[([^\]]+)\]\(([^)\s]+)\)/;
+function inline(eltern, s) {
+  let pos = 0, m; const re = new RegExp(INLINE.source, 'g');       // eigene Instanz: inline() ruft sich selbst auf (lastIndex ist Zustand)
+  while ((m = re.exec(s))) {
+    if (m.index > pos) eltern.append(document.createTextNode(s.slice(pos, m.index)));
+    if (m[1] != null) { const b = el('strong'); inline(b, m[1]); eltern.append(b); }
+    else if (m[2] != null) { const i = el('em'); inline(i, m[2]); eltern.append(i); }
+    else if (m[3] != null) eltern.append(el('code', null, m[3]));
+    else if (m[4] != null) { const d = el('s'); inline(d, m[4]); eltern.append(d); }
+    else { const u = sicherURL(m[6]); if (u) { const a = el('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; inline(a, m[5]); eltern.append(a); } else eltern.append(document.createTextNode(m[0])); }
+    pos = m.index + m[0].length;
+  }
+  if (pos < s.length) eltern.append(document.createTextNode(s.slice(pos)));
+}
+function notizInhalt(wurzel, roh) {
+  roh.split('\n').forEach(zeile => {
+    const t = zeile.replace(/^ +/, '');
+    let m;
+    if ((m = /^- \[( |x|X)\](?: (.*))?$/.exec(t))) {
+      const d = el('div', 'z li' + (m[1] !== ' ' ? ' erledigt' : '')), h = el('i', 'haken' + (m[1] !== ' ' ? ' an' : '')), s = el('span');
+      h.setAttribute('role', 'checkbox'); h.setAttribute('aria-checked', String(m[1] !== ' ')); h.setAttribute('aria-readonly', 'true'); inline(s, m[2] || ''); d.append(h, s); wurzel.append(d);
+    } else if ((m = /^(?:- |\* |• )(.*)$/.exec(t))) {
+      const d = el('div', 'z li'), p = el('i', null, '•'), s = el('span'); p.setAttribute('aria-hidden', 'true'); inline(s, m[1]); d.append(p, s); wurzel.append(d);
+    } else { const d = el('div', 'z' + (t ? '' : ' leer')); if (t) inline(d, zeile); wurzel.append(d); }
+  });
+}
+function bauNotiz(o) {
+  const e = el('div', 'obj notiz stil-' + (o.stil >= 1 && o.stil <= 3 ? o.stil : 0) + (o.zettel ? ' zettel' : '')); e.style.cssText = ptx(o); e.tabIndex = 0; e.setAttribute('role', 'note'); e.dataset.id = o.id;
+  const f = farbpaar(o), t = el('div', 'text nur-text'); e.append(t);
+  if (o.zettel) {
+    e.style.setProperty('--zh', pastell(f.h, .74)); e.style.setProperty('--zd', pastell(f.d, .34));
+    e.classList.add('farbig');
+  } else if (o.farbHell || (Math.trunc(num(o.farbe)) % 6) !== 0) {
+    e.style.setProperty('--th', lesbar(f.h, LEINWAND.hell)); e.style.setProperty('--td', lesbar(f.d, LEINWAND.dunkel)); e.classList.add('getoent');
+  }
+  notizInhalt(t, o.text);
+  const ab = symbolAbzeichen(o, f); if (ab) e.append(ab);
+  const ersteZeile = o.text.split('\n').find(z => z.trim()) || '';
+  e.setAttribute('aria-label', (o.zettel ? 'Notizzettel: ' : o.stil ? 'Überschrift: ' : 'Text: ') + ersteZeile.replace(/[*`~\[\]]/g, '').slice(0, 80));
+  o.suche = o.text.toLowerCase();
+  return o.el = e;
+}
+function bauVerbindung(v) {
+  const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'verb');
+  const linie = document.createElementNS(NS, 'path'); linie.setAttribute('class', 'linie');
+  const treff = document.createElementNS(NS, 'path'); treff.setAttribute('class', 'treff');
+  const spitze = document.createElementNS(NS, 'path'); spitze.setAttribute('class', 'spitze');
+  g.append(treff, linie, spitze);
+  v.g = g; v.linie = linie; v.treff = treff; v.spitze = spitze;
+  if (v.label) { const l = el('div', 'verb-label', v.label); v.lab = l; }
+  const an = (b) => { g.classList.toggle('aktiv', b); if (v.lab) v.lab.classList.toggle('aktiv', b); markiereEnden(v, b); };
+  treff.addEventListener('pointerenter', () => an(true)); treff.addEventListener('pointerleave', () => an(false));
+  if (v.lab) { v.lab.addEventListener('pointerenter', () => an(true)); v.lab.addEventListener('pointerleave', () => an(false)); }
+  return g;
+}
+function markiereEnden(v, b) { [v.von, v.nach].forEach(r => { const o = r && B.idx[r.art] && B.idx[r.art].get(r.id); if (o && o.el) o.el.classList.toggle('fokus', b); }); }
+const labelSkala = (z) => Math.max(1, Math.min(.85 / z, 1.5));     // Beschriftung bleibt bis Zoom .85 bildschirmgroß, darunter schrumpft sie wie in der App
+const SPITZE_LAENGE = 10, SPITZE_HALB = 5.5;     // Bildschirm-px, unabhängig vom Zoom (die App: 12 / 6,5)
+function zeichneVerbindungen() {
+  L.labels.replaceChildren(); let n = 0;
+  B.verbindungen.forEach(v => {
+    const ra = rechteckVon(v.von), rb = rechteckVon(v.nach);
+    if (!ra || !rb) { v.g.style.display = 'none'; v.geo = null; return; }          // Ende verborgen (eingeklappte Mappe) → keine Linie
+    v.g.style.display = ''; n++;
+    const g = v.geo = geometrie(ra, rb), d = `M${g.p0.x} ${g.p0.y}C${g.c1.x} ${g.c1.y} ${g.c2.x} ${g.c2.y} ${g.p3.x} ${g.p3.y}`;
+    v.linie.setAttribute('d', d); v.treff.setAttribute('d', d);
+    v.winkel = Math.atan2(g.p3.y - g.c2.y, g.p3.x - g.c2.x);
+    if (v.lab) { v.lab.style.left = g.mitte.x + 'px'; v.lab.style.top = g.mitte.y + 'px'; L.labels.append(v.lab); }
+  });
+  zeichneSpitzen();
+  return n;
+}
+function zeichneSpitzen() {
+  const z = kam.z, len = SPITZE_LAENGE / z, halb = SPITZE_HALB / z;
+  B.verbindungen.forEach(v => {
+    if (!v.geo) return;
+    const a = v.winkel, nx = -Math.sin(a), ny = Math.cos(a), tip = v.geo.p3, bx = tip.x - Math.cos(a) * len, by = tip.y - Math.sin(a) * len;
+    v.spitze.setAttribute('d', `M${tip.x} ${tip.y}L${bx + nx * halb} ${by + ny * halb}L${bx - nx * halb} ${by - ny * halb}Z`);
+    // Kapselbreite auf dem Bildschirm ≈ (5,8 px je Zeichen + Rand) · Skala · Zoom
+    if (v.lab) v.lab.classList.toggle('punkt', Math.hypot(tip.x - v.geo.p0.x, tip.y - v.geo.p0.y) * z < (5.8 * v.label.length + 18) * labelSkala(z) * z + 2 * SPITZE_LAENGE + 4);
+  });
+}
+/** Kartenfuß an die Kartenhöhe anpassen: erst Kommentar kürzen/weglassen, dann Schlagworte, zuletzt die Metazeile. */
+function passeKarte(o) {
+  const c = o.el && o.el.querySelector('.fuss, .link-text');
+  if (!c || !c.clientHeight) return;
+  const voll = () => c.scrollHeight > c.clientHeight + 1, k = c.querySelector('.kommentar');
+  if (k) { let n = o.kategorie === 'weblink' ? 3 : 2; while (voll() && n > 1) { n--; k.style.setProperty('-webkit-line-clamp', n); k.style.setProperty('line-clamp', n); } if (voll()) k.classList.add('aus'); }
+  ['.tags', '.meta'].forEach(sel => { if (voll() && !(sel === '.meta' && o.kategorie === 'weblink')) { const e = c.querySelector(sel); if (e) e.classList.add('aus'); } });
+}
+function klappe(m) {
+  m.eingeklappt = !m.eingeklappt; m.el.classList.toggle('zu', m.eingeklappt);
+  B.karten.concat(B.notizen).forEach(o => { if (o.mappe === m.id) o.el.hidden = m.eingeklappt; });
+  mappeText(m); if (m.eingeklappt) m.kw = m.el.offsetWidth; else B.karten.forEach(o => { if (o.mappe === m.id) passeKarte(o); });
+  zeichneVerbindungen(); baueMinikarte(); druckMasse(); wendeSuche(true);
+  ansage('Mappe ' + m.name + (m.eingeklappt ? ' eingeklappt' : ' ausgeklappt'));
+}
+function baueWelt() {
+  welt.replaceChildren(); welt.className = '';
+  if (beobachter) beobachter.disconnect();
+  beobachter = ('IntersectionObserver' in window) ? new IntersectionObserver((es) => es.forEach(e => { if (e.isIntersecting) { const i = e.target; if (i._uri) { i.src = i._uri; i._uri = null; } beobachter.unobserve(i); } }), { root: null, rootMargin: '600px' }) : null;
+  const ebene = (cls, tag = 'div') => { const d = tag === 'svg' ? document.createElementNS(NS, 'svg') : el(tag, cls); if (tag === 'svg') d.setAttribute('class', cls); welt.append(d); return d; };
+  L = {};
+  L.bereiche = ebene('e-bereiche');
+  L.linien = ebene('e-linien', 'svg'); L.linien.setAttribute('aria-hidden', 'true'); L.linien.setAttribute('width', '1'); L.linien.setAttribute('height', '1');
+  L.mappen = ebene('e-mappen'); L.karten = ebene('e-karten'); L.notizen = ebene('e-notizen'); L.labels = ebene('e-labels');
+  const lesereihenfolge = (a) => a.map((o, i) => [o, i]).sort((p, q) => (Math.round(p[0].y / 60) - Math.round(q[0].y / 60)) || (p[0].x - q[0].x));
+  B.bereiche.forEach(o => L.bereiche.append(bauBereich(o)));
+  B.mappen.forEach(o => L.mappen.append(bauMappe(o)));
+  lesereihenfolge(B.karten).forEach(([o, i]) => { const e = bauKarte(o); e.style.zIndex = i + 2; L.karten.append(e); });
+  lesereihenfolge(B.notizen).forEach(([o, i]) => { const e = bauNotiz(o); e.style.zIndex = i + 2; L.notizen.append(e); });
+  B.verbindungen.forEach(v => L.linien.append(bauVerbindung(v)));
+  // Kinder eingeklappter Mappen verbergen, Kapselbreite messen, Abgeschnittenes markieren
+  B.mappen.forEach(m => { if (m.eingeklappt) { m.kw = m.el.offsetWidth; B.karten.concat(B.notizen).forEach(o => { if (o.mappe === m.id) o.el.hidden = true; }); } });
+  B.karten.forEach(o => { if (!verborgen(o)) passeKarte(o); });
+  B.notizen.forEach(o => { if (o.zettel && o.el.firstChild.scrollHeight > o.el.clientHeight + 2) { o.el.classList.add('abgeschnitten'); o.el.title = o.text.replace(/[*`~]/g, ''); } });
+  zeichneVerbindungen();
+  // Sehr viele Karten ohne Beschriftung der Linien: Treffer-Pfade genügen, nichts weiter nötig
+}
+
+/* ================= Kamera ================= */
+const kam = { z: 1, x: 0, y: 0 };
+const ZMIN = 0.05, ZMAX = 8;
+let geplant = 0, anim = 0, insets = { l: 0, t: 64, r: 0, b: 84 };
+const vp = () => ({ w: buehne.clientWidth, h: buehne.clientHeight });
+let ruhe = 0, letztesZ = 0;
+function bewegung() { welt.classList.add('bewegt'); clearTimeout(ruhe); ruhe = setTimeout(() => welt.classList.remove('bewegt'), 220); }
+function wende() { bewegung(); if (!geplant) geplant = requestAnimationFrame(() => { geplant = 0; rendereKamera(); }); }
+function rendereKamera() {
+  welt.style.transform = `translate(${kam.x}px,${kam.y}px) scale(${kam.z})`;
+  const s = 42 * kam.z, st = raster.style;       // Raster-Variablen NUR am Raster-Element: am Container würden sie alle Nachfahren neu berechnen lassen
+  st.setProperty('--gs', s + 'px'); st.setProperty('--gx', (((kam.x % s) + s) % s) + 'px'); st.setProperty('--gy', (((kam.y % s) + s) % s) + 'px'); st.setProperty('--pr', klemme(1.4 * kam.z, 1, 2.4) + 'px');
+  raster.style.visibility = s < 8 ? 'hidden' : 'visible';
+  document.documentElement.style.setProperty('--gegen', Math.max(1, 11 / (12.5 * kam.z)).toFixed(3));
+  document.documentElement.style.setProperty('--gegen-l', labelSkala(kam.z).toFixed(3));
+  document.documentElement.style.setProperty('--gegen-p', (1 / kam.z).toFixed(3));
+  welt.classList.toggle('weit', kam.z < 0.4);
+  $('#zoomtext').textContent = Math.round(kam.z * 100) + ' %';
+  if (kam.z !== letztesZ) { letztesZ = kam.z; zeichneSpitzen(); }
+  aktualisiereSichtfeld();
+}
+function setzeKamera(z, x, y) { cancelAnimationFrame(anim); kam.z = klemme(z, ZMIN, ZMAX); kam.x = x; kam.y = y; wende(); }
+function schwenke(dx, dy) { cancelAnimationFrame(anim); kam.x += dx; kam.y += dy; wende(); }
+function zoomAn(faktor, px, py, absolut) {
+  cancelAnimationFrame(anim);
+  const z = klemme(absolut ?? kam.z * faktor, ZMIN, ZMAX), f = z / kam.z;
+  kam.x = px - (px - kam.x) * f; kam.y = py - (py - kam.y) * f; kam.z = z; wende();
+}
+const zoomMitte = (faktor, absolut) => { const v = vp(); zoomAn(faktor, v.w / 2, v.h / 2, absolut); };
+function fahre(z1, x1, y1, ms = 480) {
+  z1 = klemme(z1, ZMIN, ZMAX); cancelAnimationFrame(anim);
+  if (reduziert.matches || ms <= 0) { kam.z = z1; kam.x = x1; kam.y = y1; wende(); return; }
+  const v = vp(), z0 = kam.z, c0 = { x: (v.w / 2 - kam.x) / z0, y: (v.h / 2 - kam.y) / z0 }, c1 = { x: (v.w / 2 - x1) / z1, y: (v.h / 2 - y1) / z1 }, t0 = performance.now();
+  const schritt = (t) => {
+    let u = Math.min(1, (t - t0) / ms); u = u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    const z = z0 * Math.pow(z1 / z0, u), cx = c0.x + (c1.x - c0.x) * u, cy = c0.y + (c1.y - c0.y) * u;
+    kam.z = z; kam.x = v.w / 2 - cx * z; kam.y = v.h / 2 - cy * z; bewegung(); rendereKamera();
+    if (u < 1) anim = requestAnimationFrame(schritt);
+  };
+  anim = requestAnimationFrame(schritt);
+}
+/** Rechteck (Welt) so einpassen, dass es im freien Bereich zwischen den Bedienelementen liegt (wie AppModell.einpassen). */
+function zeigeRechteck(r, rand = 80, max = 2, ms = 480) {
+  const v = vp(), fl = { x: insets.l, y: insets.t, w: v.w - insets.l - insets.r, h: v.h - insets.t - insets.b };
+  const z = klemme(Math.min((fl.w - 2 * rand) / r.w, (fl.h - 2 * rand) / r.h), ZMIN, max);
+  fahre(z, fl.x + fl.w / 2 - (r.x + r.w / 2) * z, fl.y + fl.h / 2 - (r.y + r.h / 2) * z, ms);
+}
+function alleEinpassen(ms = 480) { const r = inhaltRechteck(); if (!r) return setzeKamera(1, 0, 0); zeigeRechteck(r, 44, 1.5, ms); }
+const weltPunkt = (px, py) => ({ x: (px - kam.x) / kam.z, y: (py - kam.y) / kam.z });
+function zeigeObjekt(o, nahe = false) {
+  const v = vp(), z = nahe ? Math.max(kam.z, .8) : kam.z, r = { x: o.x, y: o.y, w: o.breite ?? o.w, h: o.hoehe ?? o.h };
+  const sx = r.x * z + kam.x, sy = r.y * z + kam.y, ex = sx + r.w * z, ey = sy + r.h * z, m = 36;
+  if (!nahe && sx >= insets.l + m && sy >= insets.t + m && ex <= v.w - insets.r - m && ey <= v.h - insets.b - m) return;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2, fx = (insets.l + v.w - insets.r) / 2, fy = (insets.t + v.h - insets.b) / 2;
+  fahre(z, fx - cx * z, fy - cy * z, 360);
+}
+
+/* ================= Eingaben: Zeigen, Rad, Tasten ================= */
+const zeiger = new Map(); let pan = null, pinch = null, bewegt = false, spaceAn = false;
+const rel = (e) => { const r = buehne.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+buehne.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+  zeiger.set(e.pointerId, rel(e));
+  bewegt = false;
+  if (zeiger.size === 1) pan = { id: e.pointerId, x: e.clientX, y: e.clientY, start: { x: e.clientX, y: e.clientY }, aktiv: false };
+  else if (zeiger.size === 2) { const [a, b] = [...zeiger.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, z: kam.z }; pan = null; bewegt = true; try { buehne.setPointerCapture(e.pointerId); } catch {} }
+});
+buehne.addEventListener('pointermove', (e) => {
+  if (!zeiger.has(e.pointerId)) return;
+  zeiger.set(e.pointerId, rel(e));
+  if (pinch && zeiger.size >= 2) {
+    const [a, b] = [...zeiger.values()], d = Math.hypot(a.x - b.x, a.y - b.y), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    kam.x += m.x - pinch.m.x; kam.y += m.y - pinch.m.y;
+    zoomAn(1, m.x, m.y, pinch.z * d / Math.max(1, pinch.d)); pinch.m = m; return;
+  }
+  if (!pan || pan.id !== e.pointerId) return;
+  if (!pan.aktiv) {
+    if (Math.hypot(e.clientX - pan.start.x, e.clientY - pan.start.y) < 4) return;
+    pan.aktiv = true; bewegt = true; buehne.classList.add('zieht'); try { buehne.setPointerCapture(e.pointerId); } catch {}
+  }
+  schwenke(e.clientX - pan.x, e.clientY - pan.y); pan.x = e.clientX; pan.y = e.clientY;
+});
+const ende = (e) => {
+  zeiger.delete(e.pointerId);
+  if (pan && pan.id === e.pointerId) { pan = null; buehne.classList.remove('zieht'); }
+  if (zeiger.size < 2) pinch = null;
+  if (zeiger.size === 0) setTimeout(() => { bewegt = false; }, 0);
+};
+buehne.addEventListener('pointerup', ende); buehne.addEventListener('pointercancel', ende);
+// Nach einem Ziehen oder bei gehaltener Leertaste darf kein Link/Knopf auslösen.
+buehne.addEventListener('click', (e) => { if (bewegt || spaceAn) { e.preventDefault(); e.stopPropagation(); } }, true);
+buehne.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const p = rel(e), f = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+  if (e.ctrlKey || e.metaKey) zoomAn(Math.exp(-klemme(e.deltaY * f, -30, 30) * 0.008), p.x, p.y);   // Pinch (Chrome/Firefox senden ctrlKey) und ⌘/Strg + Scrollen
+  else schwenke(-e.deltaX * f, -e.deltaY * f);
+}, { passive: false });
+// Safari: Pinch kommt als gesture*-Ereignis (nicht als wheel)
+let gz = 1;
+buehne.addEventListener('gesturestart', (e) => { e.preventDefault(); gz = kam.z; });
+buehne.addEventListener('gesturechange', (e) => { e.preventDefault(); const p = rel(e); zoomAn(1, p.x, p.y, gz * e.scale); });
+buehne.addEventListener('gestureend', (e) => e.preventDefault());
+buehne.addEventListener('scroll', () => { buehne.scrollTo(0, 0); });                 // Fokus darf die Fläche nie „scrollen“
+buehne.addEventListener('dblclick', (e) => { if (!e.target.closest('a,button,.chip')) { const p = rel(e); zoomAn(1.6, p.x, p.y); } });
+
+// Tag-Chips: Klick filtert
+buehne.addEventListener('click', (e) => { const c = e.target.closest('.chip[data-tag]'); if (c) { $('#q').value = '#' + c.dataset.tag; wendeSuche(); $('#q').blur(); toast('Gefiltert nach #' + c.dataset.tag + ' – Esc hebt den Filter auf'); } });
+// Fokus per Tab → sichtbar machen
+buehne.addEventListener('focusin', (e) => { const o = objektVon(e.target); if (o) zeigeObjekt(o); });
+function objektVon(t) { const e = t.closest && t.closest('.obj'); if (!e || !e.dataset.id) return null; const art = e.classList.contains('karte') ? 'karte' : e.classList.contains('notiz') ? 'notiz' : e.classList.contains('mappe') ? 'mappe' : 'bereich'; const liste = art === 'bereich' ? B.bereiche : B.idx[art]; const id = e.dataset.id; return art === 'bereich' ? B.bereiche.find(b => String(b.id) === id) : [...liste.values()].find(o => String(o.id) === id); }
+
+/* ---- Menüs ---- */
+let offenesMenue = null;
+function schliesseMenue() { if (offenesMenue) { offenesMenue.m.remove(); offenesMenue.knopf.setAttribute('aria-expanded', 'false'); offenesMenue = null; } }
+function menue(knopf, punkte) {
+  if (offenesMenue && offenesMenue.knopf === knopf) return schliesseMenue();
+  schliesseMenue();
+  const m = el('div', 'menue'); m.setAttribute('role', 'menu');
+  punkte.forEach(p => {
+    if (!p) { m.append(el('div', 'trenn')); return; }
+    const b = el('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.append(ik(p.ik || 'punkt'), document.createTextNode(p.t)); if (p.k) b.append(el('kbd', null, p.k));
+    b.addEventListener('click', () => { schliesseMenue(); knopf.focus(); p.f(); }); m.append(b);
+  });
+  document.body.append(m); const r = knopf.getBoundingClientRect();
+  m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth)) + 'px';
+  knopf.setAttribute('aria-expanded', 'true'); offenesMenue = { m, knopf };
+  m.querySelector('button').focus();
+  m.addEventListener('keydown', (e) => {
+    const bs = [...m.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { bs[(i + 1) % bs.length].focus(); e.preventDefault(); } else if (e.key === 'ArrowUp') { bs[(i - 1 + bs.length) % bs.length].focus(); e.preventDefault(); }
+    else if (e.key === 'Escape') { schliesseMenue(); knopf.focus(); e.stopPropagation(); } else if (e.key === 'Tab') schliesseMenue();
+  });
+}
+document.addEventListener('pointerdown', (e) => { if (offenesMenue && !offenesMenue.m.contains(e.target) && !offenesMenue.knopf.contains(e.target)) schliesseMenue(); });
+
+/* ---- Tastatur ---- */
+const THEMEN = ['auto', 'hell', 'dunkel'];
+function themaWechseln() {
+  const n = THEMEN[(THEMEN.indexOf(window.__thema.get()) + 1) % 3]; window.__thema.set(n); themaIcon();
+  toast('Erscheinungsbild: ' + { auto: 'Automatisch (System)', hell: 'Hell', dunkel: 'Dunkel' }[n]);
+}
+function themaIcon() { const m = window.__thema.get(); setzeIkon($('#themaknopf svg'), m === 'hell' ? 'sonne' : m === 'dunkel' ? 'mond' : 'auto'); }
+const imFeld = (t) => t.closest && t.closest('input,textarea,select,[contenteditable]');
+const nativ = (t) => t.closest && t.closest('button,a[href],summary,[role=tab],[role=menuitem],dialog');
+const nutztLeertaste = (t) => t.closest && t.closest('button,summary,[role=tab],[role=menuitem],dialog,input,textarea,select,[contenteditable]');
+document.addEventListener('keydown', (e) => {
+  if (e.key === ' ' && !e.repeat && !nutztLeertaste(e.target) && !praes.an && !$('#hilfe').open) { spaceAn = true; buehne.classList.add('hand'); e.preventDefault(); return; }
+  if (e.defaultPrevented || $('#hilfe').open) return;
+  if (e.key === 'Escape') {
+    if (praes.an) return beendePraes();
+    if (imFeld(e.target)) { if ($('#q').value) { $('#q').value = ''; wendeSuche(); } $('#q').blur(); return; }
+    if ($('#q').value) { $('#q').value = ''; wendeSuche(); return; }
+    return;
+  }
+  if (imFeld(e.target)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#q').focus(); $('#q').select(); } return; }
+  const k = e.key;
+  if (praes.an) {
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); gehePraes(praes.i + 1); }
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); gehePraes(praes.i - 1); }
+    else if (k === 'Home') { e.preventDefault(); gehePraes(0); } else if (k === 'End') { e.preventDefault(); gehePraes(1e9); }
+    return;
+  }
+  const knopfFokus = nativ(e.target);
+  if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+  else if (k === '+' || k === '=') { e.preventDefault(); zoomMitte(1.25); }
+  else if (k === '-' || k === '−' || k === '_') { e.preventDefault(); zoomMitte(1 / 1.25); }
+  else if (k === '0' || k === 'f' || k === 'F') { e.preventDefault(); alleEinpassen(); }
+  else if (k === '1') { e.preventDefault(); const v = vp(), c = weltPunkt(v.w / 2, v.h / 2); fahre(1, v.w / 2 - c.x, v.h / 2 - c.y, 280); }
+  else if (k === 'p' || k === 'P') { e.preventDefault(); starteSchau(); }
+  else if (k === 'm' || k === 'M') { e.preventDefault(); kartenSchalter(); }
+  else if (k === 'b' || k === 'B') { e.preventDefault(); seitenSchalter(); }
+  else if (k === 't' || k === 'T') { e.preventDefault(); themaWechseln(); }
+  else if (k === '?') { e.preventDefault(); zeigeHilfe(); }
+  else if (k === 'Enter' && e.target.matches && e.target.matches('.karte, .notiz')) { const a = e.target.querySelector('a[href]'); if (a) a.click(); }
+  else if (k.startsWith('Arrow') && !knopfFokus) {
+    const fo = e.target.closest && e.target.closest('.obj');
+    if (fo && !e.shiftKey) { e.preventDefault(); springeNachbar(fo, k); }
+    else { e.preventDefault(); const s = e.shiftKey ? 400 : 90; schwenke(k === 'ArrowLeft' ? s : k === 'ArrowRight' ? -s : 0, k === 'ArrowUp' ? s : k === 'ArrowDown' ? -s : 0); }
+  }
+});
+document.addEventListener('keyup', (e) => { if (e.key === ' ' && spaceAn) { spaceAn = false; buehne.classList.remove('hand'); } });
+addEventListener('blur', () => { spaceAn = false; buehne.classList.remove('hand'); });
+/** Pfeiltaste auf einem fokussierten Objekt: nächstgelegenes Objekt in dieser Richtung. */
+function springeNachbar(von, taste) {
+  const mitte = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  const a = mitte(von), dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[taste];
+  let best = null, bd = Infinity;
+  welt.querySelectorAll('.karte:not([hidden]), .notiz:not([hidden]), .mappe').forEach(c => {
+    if (c === von) return; const m = mitte(c), dx = m.x - a.x, dy = m.y - a.y, vor = dx * dir[0] + dy * dir[1];
+    if (vor <= 4) return; const quer = Math.abs(dx * dir[1] - dy * dir[0]), d = vor + 2.2 * quer;
+    if (d < bd) { bd = d; best = c; }
+  });
+  if (best) best.focus({ preventScroll: true });
+}
+
+/* ================= Reiter, Bereichsliste, Übersichtskarte ================= */
+function baueReiter() {
+  const r = $('#reiter'); r.replaceChildren(); r.classList.toggle('einzeln', B_LISTE.length === 1);
+  B_LISTE.forEach((b, i) => {
+    const t = el('button', null, b.name); t.type = 'button'; t.setAttribute('role', 'tab'); t.id = 'reiter-' + i; t.title = b.name; t.tabIndex = -1;
+    t.addEventListener('click', () => wechsleBoard(i));
+    t.addEventListener('keydown', (e) => { const n = B_LISTE.length; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const j = (i + (e.key === 'ArrowRight' ? 1 : -1) + n) % n; wechsleBoard(j); $('#reiter-' + j).focus(); e.preventDefault(); } });
+    r.append(t);
+  });
+}
+function wechsleBoard(i, erstes) {
+  if (B) B.kam = { ...kam };
+  if (praes.an) beendePraes(true);
+  B = B_LISTE[i]; B.index = i;
+  document.querySelectorAll('#reiter [role=tab]').forEach((t, j) => { t.setAttribute('aria-selected', String(j === i)); t.tabIndex = j === i ? 0 : -1; });
+  $('#q').value = '';
+  baueWelt(); baueBereichsliste(); baueMinikarte(); druckMasse();
+  const leer = !inhaltRechteck(); $('#leer').hidden = !leer;
+  if (B.kam) setzeKamera(B.kam.z, B.kam.x, B.kam.y); else alleEinpassen(0);
+  rendereKamera(); wendeSuche(true);
+  $('#hilfe-info').textContent = (text(D.app) ? text(D.app) + ' · ' : '') + 'erstellt ' + (D.erstellt ? new Date(D.erstellt).toLocaleString('de-DE', { dateStyle: 'long', timeStyle: 'short' }) : '–') + ' · ' + (D.modus === 'paket' ? 'Nur-Lesen-Paket' : 'einzelne Datei') + ' · ' + D.boards.length + (D.boards.length === 1 ? ' Leinwand' : ' Leinwände') + ' · Schema v' + D.version;
+  if (!erstes) ansage('Leinwand ' + B.name);
+}
+function baueBereichsliste() {
+  const ol = $('#bereichsliste'); ol.replaceChildren();
+  B.bereiche.forEach((b, i) => {
+    const li = el('li'), t = el('button'); t.type = 'button'; const f = farbpaar(b);
+    const p = el('span', 'p'); p.dataset.farbe = '1'; p.style.setProperty('--ch', f.h); p.style.setProperty('--cd', f.d);
+    t.append(p, el('span', 't', b.name)); t.title = b.name; t.addEventListener('click', () => { springeZuBereich(b); });
+    li.append(t); ol.append(li); b.li = t;
+  });
+  $('#seite').hidden = !B.bereiche.length;
+  // Bei dunklem Thema die zweite Farbe nehmen
+}
+function springeZuBereich(b) { markiereBereich(b); zeigeRechteck({ x: b.x, y: b.y, w: b.breite, h: b.hoehe }, 60, 2); }
+function markiereBereich(b) { B.bereiche.forEach(x => { x.el.classList.toggle('aktiv', x === b); if (x.li) x.li.setAttribute('aria-current', String(x === b)); }); }
+function seitenSchalter(v) { const s = $('#seite'), zu = v == null ? !s.classList.contains('zu') : !v; s.classList.toggle('zu', zu); $('#seiteknopf').setAttribute('aria-expanded', String(!zu)); $('#seiteknopf').setAttribute('aria-label', zu ? 'Bereiche ausklappen' : 'Bereiche einklappen'); insets.l = (!s.hidden && !zu) ? 244 : 0; }
+let kartenAn = true;
+function kartenSchalter(v) { kartenAn = v == null ? !kartenAn : v; $('#minikarte').hidden = !kartenAn; $('#kartenknopf').setAttribute('aria-pressed', String(kartenAn)); if (kartenAn) baueMinikarte(); }
+/* ---- Übersichtskarte (SVG, Klick/Ziehen schwenkt) ---- */
+let mk = null;
+function baueMinikarte() {
+  const host = $('#minikarte'); host.replaceChildren(); mk = null;
+  const r = inhaltRechteck(); if (!r || !kartenAn) return;
+  const rand = Math.max(r.w, r.h) * .04, bx = r.x - rand, by = r.y - rand, bw = r.w + 2 * rand, bh = r.h + 2 * rand;
+  const W = 176, H = klemme(W * bh / bw, 40, 120), s = Math.min(W / bw, H / bh);
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `${bx} ${by} ${W / s} ${H / s}`); svg.setAttribute('width', W); svg.setAttribute('height', H);
+  const add = (x, y, w, h, fill, stroke, dash) => { const q = document.createElementNS(NS, 'rect'); q.setAttribute('x', x); q.setAttribute('y', y); q.setAttribute('width', Math.max(w, 3 / s)); q.setAttribute('height', Math.max(h, 3 / s)); q.setAttribute('rx', 2 / s); q.setAttribute('fill', fill || 'none'); if (stroke) { q.setAttribute('stroke', stroke); q.setAttribute('stroke-width', 1); q.setAttribute('vector-effect', 'non-scaling-stroke'); if (dash) q.setAttribute('stroke-dasharray', '3 2'); } svg.append(q); return q; };
+  B.bereiche.forEach(o => add(o.x, o.y, o.breite, o.hoehe, 'none', 'var(--text3)', true));
+  B.mappen.forEach(o => add(o.x, o.y, o.eingeklappt ? (o.kw || o.breite) : o.breite, o.eingeklappt ? 46 : o.hoehe, 'var(--chip)', 'var(--text3)'));
+  B.karten.forEach(o => { if (!verborgen(o)) add(o.x, o.y, o.breite, o.hoehe, 'var(--text2)'); });
+  B.notizen.forEach(o => { if (!verborgen(o)) add(o.x, o.y, o.breite, o.hoehe, o.zettel ? 'var(--o3)' : 'var(--text3)'); });
+  const sicht = add(0, 0, 10, 10, null, null); sicht.setAttribute('class', 'sicht');
+  host.append(svg);
+  const wohin = (e) => { const q = svg.getBoundingClientRect(); const p = { x: bx + (e.clientX - q.left) / s, y: by + (e.clientY - q.top) / s }; const v = vp(); setzeKamera(kam.z, v.w / 2 - p.x * kam.z, v.h / 2 - p.y * kam.z); };
+  svg.addEventListener('pointerdown', (e) => { e.preventDefault(); svg.setPointerCapture(e.pointerId); wohin(e); svg.onpointermove = wohin; });
+  svg.addEventListener('pointerup', () => { svg.onpointermove = null; });
+  mk = { sicht };
+  aktualisiereSichtfeld();
+}
+function aktualisiereSichtfeld() {
+  if (!mk) return; const v = vp();
+  mk.sicht.setAttribute('x', -kam.x / kam.z); mk.sicht.setAttribute('y', -kam.y / kam.z); mk.sicht.setAttribute('width', v.w / kam.z); mk.sicht.setAttribute('height', v.h / kam.z);
+  // aktiver Bereich = der unter der Bildschirmmitte
+  if (B && B.bereiche.length && !praes.an) { const c = weltPunkt(insets.l + (v.w - insets.l - insets.r) / 2, insets.t + (v.h - insets.t - insets.b) / 2), a = B.bereiche.find(b => c.x >= b.x && c.x <= b.x + b.breite && c.y >= b.y && c.y <= b.y + b.hoehe); if (a !== B.aktiv) { B.aktiv = a; B.bereiche.forEach(b => b.li && b.li.setAttribute('aria-current', String(b === a))); } }
+}
+
+/* ================= Suche ================= */
+let trefferListe = [], trefferNr = -1, suchTimer = 0;
+$('#q').addEventListener('input', () => { clearTimeout(suchTimer); suchTimer = setTimeout(() => wendeSuche(), 120); });
+$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); naechsterTreffer(e.shiftKey ? -1 : 1); } });
+function wendeSuche(still) {
+  if (!B) return;
+  const roh = $('#q').value.trim().toLowerCase(), z = $('#treffer-zahl');
+  const tokens = roh.split(/\s+/).filter(Boolean), tags = tokens.filter(t => t[0] === '#' && t.length > 1).map(t => t.slice(1)), woerter = tokens.filter(t => t[0] !== '#' || t.length === 1);
+  const aktiv = tokens.length > 0;
+  const passt = (o) => !aktiv || (o.suche != null && woerter.every(w => o.suche.includes(w)) && tags.every(t => o.tags ? o.tags.some(x => x.toLowerCase().startsWith(t)) : false));
+  const setze = (o, ok) => { if (!o.el) return; o.el.classList.toggle('gedimmt', aktiv && !ok); o.el.classList.toggle('treffer', aktiv && ok); o.el.classList.remove('aktuell'); };
+  trefferListe = []; trefferNr = -1;
+  B.karten.forEach(o => { const ok = !verborgen(o) && passt(o); setze(o, ok); if (aktiv && ok) trefferListe.push(o); });
+  B.notizen.forEach(o => { const ok = !verborgen(o) && (tags.length ? false : passt(o)); setze(o, ok); if (aktiv && ok) trefferListe.push(o); });
+  B.mappen.forEach(o => {
+    const inhalt = B.karten.some(k => k.mappe === o.id && passt(k)), ok = !aktiv || inhalt || (!tags.length && woerter.every(w => o.name.toLowerCase().includes(w)));
+    o.el.classList.toggle('gedimmt', aktiv && !ok); o.el.classList.toggle('treffer', aktiv && !inhalt && ok);
+    if (aktiv && ok && !inhalt) trefferListe.push(o);
+  });
+  const dim = (r) => { const o = r && B.idx[r.art] && B.idx[r.art].get(r.id); return !!(o && o.el && o.el.classList.contains('gedimmt')); };
+  B.verbindungen.forEach(v => { const d = aktiv && (dim(v.von) || dim(v.nach)); v.g.classList.toggle('gedimmt', d); if (v.lab) v.lab.classList.toggle('gedimmt', d); });
+  trefferListe.sort((a, b) => (Math.round(a.y / 60) - Math.round(b.y / 60)) || (a.x - b.x));
+  z.hidden = !aktiv; z.textContent = trefferListe.length + (trefferListe.length === 1 ? ' Treffer' : ' Treffer');
+  $('#suche-kbd').hidden = aktiv;
+  if (aktiv && !still) ansage(trefferListe.length + ' Treffer');
+}
+function naechsterTreffer(r) {
+  if (!trefferListe.length) return;
+  trefferNr = (trefferNr + r + trefferListe.length) % trefferListe.length;
+  trefferListe.forEach(o => o.el.classList.remove('aktuell')); const o = trefferListe[trefferNr]; o.el.classList.add('aktuell');
+  zeigeObjekt(o, true); ansage('Treffer ' + (trefferNr + 1) + ' von ' + trefferListe.length + ': ' + (o.name || ''));
+}
+
+/* ================= Präsentation ================= */
+const praes = { an: false, i: 0, davor: null, schritte: [] };
+function starteSchau() {
+  if (praes.an) return;
+  if (!B.bereiche.length) { toast('Diese Leinwand hat keine Bereiche – nichts zu präsentieren.'); return; }
+  praes.an = true; praes.davor = { ...kam }; praes.schritte = B.bereiche; document.body.classList.add('praes');
+  const alt = insets; insets = { l: 0, t: 70, r: 0, b: 84 }; praes.altInsets = alt;
+  $('#q').blur(); document.activeElement && document.activeElement.blur && document.activeElement.blur(); buehne.focus({ preventScroll: true });
+  gehePraes(0);
+}
+function gehePraes(i) {
+  const n = praes.schritte.length; praes.i = klemme(i, 0, n - 1); const b = praes.schritte[praes.i];
+  $('#praes-zahl').textContent = (praes.i + 1) + ' / ' + n; $('#praes-name').textContent = b.name; $('#praes-titel').textContent = b.name;
+  $('#pzurueck').disabled = praes.i === 0; $('#pweiter').disabled = praes.i === n - 1; $('#pzurueck').style.opacity = $('#pweiter').style.opacity = ''; if (praes.i === 0) $('#pzurueck').style.opacity = .4; if (praes.i === n - 1) $('#pweiter').style.opacity = .4;
+  markiereBereich(b); zeigeRechteck({ x: b.x, y: b.y, w: b.breite, h: b.hoehe }, 60, 2, 650);
+  ansage('Bereich ' + (praes.i + 1) + ' von ' + n + ': ' + b.name);
+}
+function beendePraes(still) {
+  if (!praes.an) return;
+  praes.an = false; document.body.classList.remove('praes'); insets = praes.altInsets; B.bereiche.forEach(x => x.el.classList.remove('aktiv'));
+  if (!still && praes.davor) fahre(praes.davor.z, praes.davor.x, praes.davor.y, 450);
+  seitenSchalter(!$('#seite').classList.contains('zu')); $('#praesknopf').focus();
+}
+
+/* ================= Drucken ================= */
+function druckMasse() {
+  const r = inhaltRechteck(), h = document.documentElement.style; if (!r) return;
+  const quer = r.w >= r.h, aw = (quer ? 277 : 190) / 25.4 * 96, ah = ((quer ? 190 : 277) / 25.4 * 96) - 30;   // A4 abzgl. 10 mm Rand und Kopfzeile
+  const dz = Math.min(aw / r.w, ah / r.h, 1.5);
+  h.setProperty('--bb-x', r.x); h.setProperty('--bb-y', r.y); h.setProperty('--bb-w', r.w); h.setProperty('--bb-h', r.h); h.setProperty('--dz', dz.toFixed(4));
+  h.setProperty('--gegen-druck', Math.max(1, 11 / (12.5 * dz)).toFixed(3)); h.setProperty('--gegen-l-druck', Math.max(1, .6 / dz).toFixed(3));
+  $('#seitenstil').textContent = '@page { size: A4 ' + (quer ? 'landscape' : 'portrait') + '; margin: 10mm; }';
+  $('#druck-info').textContent = (B ? B.name + ' · ' : '') + new Date().toLocaleDateString('de-DE', { dateStyle: 'long' });
+}
+addEventListener('beforeprint', druckMasse);
+
+/* ================= Bedienknöpfe ================= */
+$('#kleiner').addEventListener('click', () => zoomMitte(1 / 1.25)); $('#groesser').addEventListener('click', () => zoomMitte(1.25));
+$('#einpassen').addEventListener('click', () => alleEinpassen());
+$('#praesknopf').addEventListener('click', starteSchau); $('#pende').addEventListener('click', () => beendePraes());
+$('#pzurueck').addEventListener('click', () => gehePraes(praes.i - 1)); $('#pweiter').addEventListener('click', () => gehePraes(praes.i + 1));
+$('#kartenknopf').addEventListener('click', () => kartenSchalter()); $('#seiteknopf').addEventListener('click', () => seitenSchalter());
+$('#themaknopf').addEventListener('click', themaWechseln);
+function zoomAuf(z) { const v = vp(), c = weltPunkt(v.w / 2, v.h / 2); fahre(z, v.w / 2 - c.x * z, v.h / 2 - c.y * z, 280); }
+$('#zoomknopf').addEventListener('click', (e) => menue(e.currentTarget, [
+  { t: 'Alles einpassen', ik: 'einpassen', k: '0', f: () => alleEinpassen() }, null,
+  { t: '50 %', ik: 'minus', f: () => zoomAuf(.5) }, { t: '100 %', ik: 'punkt', k: '1', f: () => zoomAuf(1) }, { t: '200 %', ik: 'plus', f: () => zoomAuf(2) }]));
+function zeigeHilfe() { const d = $('#hilfe'); if (!d.open) d.showModal(); }
+$('#hilfezu').addEventListener('click', () => $('#hilfe').close());
+$('#hilfe').addEventListener('click', (e) => { if (e.target === $('#hilfe')) $('#hilfe').close(); });
+$('#mehrknopf').addEventListener('click', (e) => menue(e.currentTarget, [
+  { t: 'Präsentation starten', ik: 'play', k: 'P', f: starteSchau },
+  { t: 'Drucken …', ik: 'drucken', k: '⌘P', f: () => { druckMasse(); print(); } }, null,
+  { t: 'Übersichtskarte', ik: 'karte', k: 'M', f: () => kartenSchalter() },
+  { t: 'Bereichsleiste', ik: 'liste', k: 'B', f: () => seitenSchalter() },
+  { t: 'Erscheinungsbild wechseln', ik: 'sonne', k: 'T', f: themaWechseln }, null,
+  { t: 'Bedienung und Tastaturbefehle', ik: 'hilfe', k: '?', f: zeigeHilfe }]));
+addEventListener('resize', () => { wende(); });
+
+/* ================= Startzustand (URL-Fragment) ================= */
+function parameter() { return new URLSearchParams(location.hash.slice(1)); }
+function wendeParameterAn(p) {
+  const t = p.get('t'); if (t === 'hell' || t === 'dunkel' || t === 'auto') { window.__thema.set(t); } themaIcon();
+  if (p.get('m') === '0') kartenSchalter(false);
+  seitenSchalter(p.get('s') === '0' ? false : p.get('s') === '1' ? true : innerWidth >= 1000);
+  const q = p.get('q'); if (q) { $('#q').value = q; wendeSuche(); }
+  if (p.has('z')) { const z = num(+p.get('z'), 1), v = vp(), cx = p.has('x') ? +p.get('x') : null, cy = p.has('y') ? +p.get('y') : null; const c = (cx != null && isFinite(cx)) ? { x: cx, y: isFinite(cy) ? cy : 0 } : weltPunkt(v.w / 2, v.h / 2); setzeKamera(z, v.w / 2 - c.x * z, v.h / 2 - c.y * z); }
+  else if (p.get('k') === '1' && B.kamera) setzeKamera(num(B.kamera.zoom, 1), num(B.kamera.x), num(B.kamera.y));
+  else { alleEinpassen(0); if (kam.z < .12 && B.bereiche.length) { const b = B.bereiche[0]; zeigeRechteck({ x: b.x, y: b.y, w: b.breite, h: b.hoehe }, 60, 2, 0); } }   // winziger Überblick (Handy): mit dem ersten Bereich beginnen
+  if (p.get('p')) { const i = Math.max(1, parseInt(p.get('p'), 10) || 1) - 1; starteSchau(); if (praes.an) gehePraes(i); }
+}
+addEventListener('hashchange', () => { const p = parameter(), b = p.get('b'); if (b != null) { const i = B_LISTE.findIndex(x => String(x.id) === b); if (i >= 0 && i !== B.index) wechsleBoard(i); } if (praes.an) beendePraes(true); wendeParameterAn(p); });
+
+/* ================= Start ================= */
+function leerzustand() {
+  const f = $('#fehler'); $('#fehler-titel').textContent = 'Vorlage ohne Daten';
+  $('#fehler-text').textContent = 'Das ist die Vorlage des FUNDUS-Betrachters. Eine exportierte Leinwand-Datei enthält die Daten bereits. Zum Ausprobieren: eine JSON-Datei (format „fundus-leinwand“) auf diese Seite ziehen.';
+  f.hidden = false; $('#kopf').hidden = $('#dock').hidden = true;
+  addEventListener('dragover', (e) => e.preventDefault());
+  addEventListener('drop', (e) => { e.preventDefault(); const fl = e.dataTransfer.files[0]; if (!fl) return; fl.text().then(s => { try { $('#fehler').hidden = true; $('#kopf').hidden = $('#dock').hidden = false; starte(JSON.parse(s)); } catch (x) { zeigeFehler('Die Daten ließen sich nicht lesen', String(x.message || x)); } }); });
+}
+try {
+  const tp = performance.now(); const daten = ladeText($('#daten').textContent); zeiten.parse = performance.now() - tp;
+  if (daten === null) leerzustand(); else starte(daten);
+} catch (x) { console.error(x); zeigeFehler('Die Daten ließen sich nicht lesen', String(x && x.message || x) + ' – Die Datei ist möglicherweise beschädigt.'); }
+
+window.FundusViewer = { version: 1, zeiten, pastell, geometrie, lesbar, kontrast: (a, b) => kontrast(hexRgb(a), hexRgb(b)), get kamera() { return { ...kam }; }, get board() { return B; }, wechsleBoard, alleEinpassen, zoomAn, schwenke, setzeKamera, starteSchau, gehePraes, beendePraes, get praes() { return praes; }, wendeSuche };
+})();
+</script>
+</body>
+</html>

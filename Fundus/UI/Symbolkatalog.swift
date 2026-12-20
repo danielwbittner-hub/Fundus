@@ -96,22 +96,37 @@ enum Symbolkatalog {
     }
 }
 
-/// Rundes Symbol-Abzeichen auf einem Objekt (klickbar → nach Symbol filtern).
+/// Rundes Symbol-Abzeichen auf einem Objekt (klickbar → nach Symbol filtern). Das Symbol wählt selbst Weiß oder dunkle Tinte,
+/// je nachdem, was auf der Füllfarbe in der gerade aktiven Erscheinung mehr Kontrast hat. Auf Karten und Zetteln ragt es mit
+/// einem Ring in Flächenfarbe und einem leichten Schatten über die Ecke; `flach` (Kopfzeile einer Mappe) lässt beides weg.
 struct SymbolAbzeichen: View {
     let symbol: String
     let farbe: Color
-    var groesse: CGFloat = 26
+    var groesse: CGFloat = 22
+    var flach = false
+    @Environment(\.colorScheme) private var schema
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: groesse * 0.54, weight: .bold))
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.45), radius: 1, y: 0.5)   // Glyph hebt sich auch auf hellen Farben ab
+            .font(.system(size: groesse * 0.5, weight: .bold))
+            .foregroundStyle(glyphe)
             .frame(width: groesse, height: groesse)
             .background(Circle().fill(farbe))
-            .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.2))
-            .overlay(Circle().strokeBorder(.black.opacity(0.22), lineWidth: 0.5).padding(-1))
-            .shadow(color: .black.opacity(0.4), radius: 3, y: 1.5)
+            .overlay { if !flach { Circle().strokeBorder(Design.flaeche, lineWidth: 1.5) } }
+            .shadow(color: .black.opacity(flach ? 0 : 0.2), radius: flach ? 0 : 2.5, y: flach ? 0 : 1)
+    }
+
+    private var glyphe: Color { Self.glyphenfarbe(auf: farbe, schema: schema) }
+
+    /// Weiß oder Tinte: der Kontrast zur aufgelösten Füllfarbe entscheidet (WCAG-Leuchtdichte).
+    static func glyphenfarbe(auf farbe: Color, schema: ColorScheme) -> Color {
+        var umgebung = EnvironmentValues()
+        umgebung.colorScheme = schema
+        let c = farbe.resolve(in: umgebung)
+        func l(_ v: Float) -> Double { let x = Double(v); return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        let fuellung = 0.2126 * l(c.red) + 0.7152 * l(c.green) + 0.0722 * l(c.blue)
+        let tinte = 0.022   // Leuchtdichte von `Design.zettelTinte`
+        return (1.05 / (fuellung + 0.05)) >= ((fuellung + 0.05) / (tinte + 0.05)) ? Design.text.aufFuellung : Design.zettelTinte
     }
 }
 
@@ -121,22 +136,23 @@ struct SymbolSteuer: View {
     let farbe: Color
     let setzen: (String) -> Void
     @State private var offen = false
+    @Environment(\.colorScheme) private var schema
 
     var body: some View {
         Button { offen = true } label: {
             Image(systemName: symbol.isEmpty ? "square.grid.2x2" : symbol)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(symbol.isEmpty ? Design.paneelInhalt : .white)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(symbol.isEmpty
-                    ? AnyShapeStyle(Color.white.opacity(0.08)) : AnyShapeStyle(farbe)))
-                .overlay(Circle().strokeBorder(.white.opacity(symbol.isEmpty ? 0.12 : 0.4), lineWidth: 0.5))
+                .foregroundStyle(symbol.isEmpty ? Design.text.sekundaer : SymbolAbzeichen.glyphenfarbe(auf: farbe, schema: schema))
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(symbol.isEmpty ? Design.hoverFlaeche : farbe))
+                .overlay(Circle().strokeBorder(Design.kontur, lineWidth: 1))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help("Symbol zuordnen")
+        .accessibilityLabel("Symbol zuordnen")
         .popover(isPresented: $offen, arrowEdge: .bottom) {
             SymbolWaehler(aktuell: symbol, farbe: farbe, setzen: setzen)
-                .environment(\.colorScheme, .dark)
         }
     }
 }
@@ -147,6 +163,7 @@ struct SymbolWaehler: View {
     let farbe: Color
     let setzen: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var schema
     @State private var suche = ""
 
     private let spalten = Array(repeating: GridItem(.fixed(34), spacing: 8), count: 7)
@@ -154,33 +171,34 @@ struct SymbolWaehler: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Design.text.sekundaer)
                 TextField("Symbol suchen – z. B. Stern, Haken, Ordner …", text: $suche)
-                    .textFieldStyle(.plain).font(Design.grotesk(12))
+                    .textFieldStyle(.plain).font(Design.schrift.text)
                 if !aktuell.isEmpty {
                     Button { setzen(""); dismiss() } label: {
-                        Label("Keins", systemImage: "nosign").font(Design.grotesk(11))
-                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                        Label("Keins", systemImage: "nosign").font(Design.schrift.klein)
+                    }.buttonStyle(.plain).foregroundStyle(Design.text.sekundaer)
                         .help("Symbol entfernen")
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(Color.primary.opacity(0.06), in: Capsule())
+            .padding(.horizontal, Design.abstand.m).padding(.vertical, Design.abstand.s)
+            .background(Design.hoverFlaeche, in: Capsule())
 
             ScrollView {
                 if suche.isEmpty {
                     ForEach(Symbolkatalog.gruppen) { g in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(g.titel.uppercased())
-                                .font(Design.grotesk(9.5, gewicht: .bold)).foregroundStyle(.secondary)
+                            Text(g.titel)
+                                .font(Design.schrift.mikro.weight(.semibold)).foregroundStyle(Design.text.sekundaer)
                             raster(g.symbole)
                         }.padding(.bottom, 4)
                     }
                 } else {
                     let t = Symbolkatalog.treffer(suche)
                     if t.isEmpty {
-                        Text("Kein Symbol gefunden.").font(Design.grotesk(12)).foregroundStyle(.secondary)
-                            .padding(.vertical, 20)
+                        LeerZustand(symbole: ["magnifyingglass"], titel: "Kein Symbol gefunden",
+                                    hinweis: "Versuch ein anderes Wort, z. B. „Stern“ oder „Haken“.", groesse: .kompakt)
+                            .frame(maxWidth: .infinity).padding(.vertical, Design.abstand.xl)
                     } else {
                         raster(t)
                     }
@@ -188,11 +206,8 @@ struct SymbolWaehler: View {
             }
             .frame(height: 300)
         }
-        .padding(14)
+        .padding(Design.abstand.l)
         .frame(width: 322)
-        // Fester, voll deckender dunkler Grund: die Symbole sind im Katalog weiß –
-        // ohne dunklen Untergrund wären sie in der hellen App-Ansicht unsichtbar.
-        .background(Color(red: 0.07, green: 0.09, blue: 0.15))
     }
 
     private func raster(_ symbole: [Symbolkatalog.Eintrag]) -> some View {
@@ -201,15 +216,17 @@ struct SymbolWaehler: View {
                 Button { setzen(e.name); dismiss() } label: {
                     Image(systemName: e.name)
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(e.name == aktuell ? Color.white : Color.primary)
+                        .foregroundStyle(e.name == aktuell ? SymbolAbzeichen.glyphenfarbe(auf: farbe, schema: schema) : Design.text.primaer)
                         .frame(width: 34, height: 34)
                         .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(e.name == aktuell ? AnyShapeStyle(farbe) : AnyShapeStyle(Color.primary.opacity(0.06)))
+                            RoundedRectangle(cornerRadius: Design.radius.control, style: .continuous)
+                                .fill(e.name == aktuell ? AnyShapeStyle(farbe) : AnyShapeStyle(Design.hoverFlaeche))
                         )
                 }
                 .buttonStyle(.plain)
                 .help(e.worte.first ?? e.name)
+                .accessibilityLabel(e.worte.first ?? e.name)
+                .accessibilityAddTraits(e.name == aktuell ? .isSelected : [])
             }
         }
     }
