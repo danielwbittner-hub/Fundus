@@ -88,28 +88,18 @@ zeigt „Neu in FUNDUS 1.3“ das Wichtigste; später unter Hilfe → „Neu in 
 
 ### Erster Start – Gatekeeper
 
-Fundus ist mit einer kostenlosen Apple-ID **ad-hoc signiert** und **nicht von Apple notarisiert**.
-Darum blockiert macOS eine aus dem Internet geladene Kopie beim ersten Start (oft mit der Meldung,
-die App sei „beschädigt"). Der Rechtsklick → „Öffnen" bzw. „Dennoch öffnen" reicht dafür nicht immer.
-Zuverlässig ist, einmalig die Download-Markierung (Quarantäne) zu entfernen:
+Die fertige DMG ist mit einer **Developer ID signiert und von Apple notarisiert** – Fundus startet auf jedem Mac
+ohne Warnung. Nur bei einer **selbst gebauten** Kopie (ad-hoc signiert, nicht notarisiert) blockiert macOS
+den ersten Start; dann einmalig die Download-Markierung (Quarantäne) entfernen:
 
-1. DMG öffnen und **Fundus** in den Ordner **Programme** ziehen.
-2. **Terminal** öffnen (Programme → Dienstprogramme → Terminal) und eingeben:
-
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Fundus.app
-   ```
-3. Fundus per Doppelklick starten.
+```bash
+xattr -dr com.apple.quarantine /Applications/Fundus.app
+```
 
 Der Befehl entfernt nur das „aus dem Internet geladen"-Attribut; an der App selbst ändert er nichts.
-Ohne Terminal lässt sich das nur umgehen, indem die App von Apple notarisiert wird – das setzt einen
-(kostenpflichtigen) Apple-Developer-Account voraus.
-
-**Mac mit mehreren Benutzern (Standard- statt Admin-Konto):** Eine nicht notarisierte App muss
-einmalig von einem **Administrator** freigegeben werden. Unter einem Standard-Konto startet Fundus
-sonst nicht (das Icon „hüpft" ohne Meldung, weil die nötige Admin-Rückfrage dort nicht erscheint).
-Abhilfe: Fundus **einmal mit einem Admin-Konto öffnen** (oder der Admin führt den obigen
-`xattr`-Befehl aus) – danach starten es auch Standard-Benutzer normal.
+Bei einer selbst gebauten Kopie muss auf einem Mac mit mehreren Benutzern (Standard- statt Admin-Konto)
+einmalig ein **Administrator** die App freigeben (oder den `xattr`-Befehl ausführen); sonst „hüpft" das Icon
+ohne Meldung. Die notarisierte DMG braucht das nicht.
 
 ---
 
@@ -132,7 +122,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   xcodebuild -scheme Fundus -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
-Verteilbare DMG (universal, ad-hoc signiert):
+Verteilbare DMG (universal; mit Developer-ID-Zertifikat signiert, mit eingerichtetem notarytool-Profil auch notarisiert – sonst ad-hoc):
 
 ```bash
 ./build-dmg.command        # erzeugt dist/Fundus-<Version>.dmg
