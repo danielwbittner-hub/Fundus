@@ -210,6 +210,10 @@ Fläche ziehen, Schnellvorschau = **Leertaste** antippen.
 
 ## Änderungsprotokoll
 
+**1.3.1**
+
+- Behoben: Beim Schwenken und Zoomen wurde die Leinwand nicht neu gezeichnet; Karten und Verbindungslinien blieben stehen oder saßen versetzt, bis etwas anderes (etwa eine Auswahl) ein Neuzeichnen auslöste.
+
 **1.3**
 
 - Neue Oberfläche in Hell und Dunkel; Hilfe und Tastaturübersicht um alle neuen Funktionen erweitert, einmalige Seite „Neu in FUNDUS 1.3“.

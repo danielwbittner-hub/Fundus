@@ -135,13 +135,14 @@ extension Selbsttests {
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
 
-        registriere("Version: App meldet 1.3 (Build 4), wie in project.yml") {
+        registriere("Version: App meldet 1.3.1 (Build 5), wie in project.yml") {
             let info = Bundle.main.infoDictionary ?? [:]
             let kurz = info["CFBundleShortVersionString"] as? String, build = info["CFBundleVersion"] as? String
             var f: [String] = []
-            if kurz != "1.3" { f.append("CFBundleShortVersionString „\(kurz ?? "nil")“ statt 1.3") }
-            if build != "4" { f.append("CFBundleVersion „\(build ?? "nil")“ statt 4") }
-            if kurz != NeuInVersion.seite { f.append("Seite „Neu in …“ gehört zu \(NeuInVersion.seite), die App ist \(kurz ?? "nil")") }
+            if kurz != "1.3.1" { f.append("CFBundleShortVersionString „\(kurz ?? "nil")“ statt 1.3.1") }
+            if build != "5" { f.append("CFBundleVersion „\(build ?? "nil")“ statt 5") }
+            // 1.3.x behebt nur Fehler, keine neue Seite
+            if kurz?.hasPrefix(NeuInVersion.seite) != true { f.append("Seite „Neu in …“ gehört zu \(NeuInVersion.seite), die App ist \(kurz ?? "nil")") }
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
     }
