@@ -130,41 +130,10 @@ struct LeinwandView: View {
                 VerbindungenCanvas(hervorgehoben: aktiveVerbindung)
 
                 // Sichtbereichs-Auswahl: nur Objekte nahe am Ausschnitt (und alles Gewählte) bekommen eine Ansicht (Logik/Leinwand/Sichtbereich.swift).
-                let sicht = Sichtbereich.ausschnitt(fenster: geo.size, zoom: zoom, schwenk: schwenk)
-                ZStack(alignment: .topLeading) {
-                    // Übergeordnete Bereiche ganz hinten
-                    ForEach(app.rahmenListe.filter { Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)) }) { r in
-                        RahmenAnsicht(r: r).equatable().offset(x: r.x, y: r.y)
-                    }
-                    // Ordner hinten
-                    ForEach(app.ordnerListe.filter {
-                        app.istMarkiert(.ordner($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe))
-                    }) { o in
-                        OrdnerAnsicht(o: o).equatable().offset(x: o.x, y: o.y)
-                            .opacity(app.passtO(o) ? 1 : 0.16)
-                    }
-                    // Karten (in eingeklappten Ordnern verborgen)
-                    ForEach(app.eintraege.filter {
-                        !app.istVerborgen($0) && (app.istMarkiert(.karte($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
-                    }) { e in
-                        KarteAnsicht(e: e).equatable()
-                            .frame(width: e.breite, height: e.hoehe, alignment: .topLeading)
-                            .offset(x: e.x, y: e.y)
-                            .opacity(app.passt(e) ? 1 : 0.16)
-                    }
-                    // Notizen ganz vorne – liegen über den Elementen
-                    // (in eingeklappten Ordnern verborgen)
-                    ForEach(app.notizen.filter {
-                        !app.istVerborgenN($0) && (app.istMarkiert(.notiz($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
-                    }) { n in
-                        NotizAnsicht(n: n).equatable()
-                            .frame(width: n.breite, height: n.hoehe, alignment: .topLeading)
-                            .offset(x: n.x, y: n.y)
-                            .opacity(app.passtN(n) ? 1 : 0.16)
-                    }
-                    // Beschriftungen und Lösch-Punkte der Verbindungen (ganz vorne, anklickbar)
-                    ForEach(app.verbindungen) { v in VerbindungPunkt(v: v, zoom: zoom, hover: aktiveVerbindung == v.id, aktiv: $aktiveVerbindung).equatable() }
-                }
+                // Der Ausschnitt ist gerastert: Beim Schwenken ändert sich bis zur nächsten Stufe nur der Versatz unten.
+                ObjektEbene(sicht: Sichtbereich.gerastert(fenster: geo.size, zoom: zoom, schwenk: schwenk), zoom: zoom,
+                            hover: aktiveVerbindung, aktiv: $aktiveVerbindung)
+                .equatable()
                 .frame(width: 1, height: 1, alignment: .topLeading)
                 // Höhere Rasterauflösung beim Hineinzoomen → Schrift/Icons bleiben
                 // scharf. Auf 4× gedeckelt und quantisiert (nur an ganzen Stufen),
@@ -249,6 +218,56 @@ struct LeinwandView: View {
                 app.zoom = min(max(z * v, 0.25), 4)
             }
             .onEnded { _ in zoomStart = nil; if app.praesentation == nil { app.sichereKamera() } }
+    }
+}
+
+/// Alle Objekte der Leinwand in Leinwandkoordinaten. Eigene Ansicht, die bei gleichem Ausschnitt und Zoom nicht neu ausgewertet wird:
+/// Sonst rechnete SwiftUI bei jedem Schwenkschritt alle Objekte neu (bei 2000 Karten rund 100 ms je Schritt). Änderungen am Inhalt
+/// erreichen sie weiter über `app`. Darum hier nie `app.zoom`/`app.schwenk` lesen – sie bliebe auf dem alten Stand stehen.
+struct ObjektEbene: View, Equatable {
+    @EnvironmentObject var app: AppModell
+    let sicht: CGRect?
+    let zoom: Double
+    let hover: Int?
+    @Binding var aktiv: Int?
+
+    nonisolated static func == (a: ObjektEbene, b: ObjektEbene) -> Bool { a.sicht == b.sicht && a.zoom == b.zoom && a.hover == b.hover }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            // Übergeordnete Bereiche ganz hinten
+            ForEach(app.rahmenListe.filter { Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)) }) { r in
+                RahmenAnsicht(r: r).equatable().offset(x: r.x, y: r.y)
+            }
+            // Ordner hinten
+            ForEach(app.ordnerListe.filter {
+                app.istMarkiert(.ordner($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe))
+            }) { o in
+                OrdnerAnsicht(o: o).equatable().offset(x: o.x, y: o.y)
+                    .opacity(app.passtO(o) ? 1 : 0.16)
+            }
+            // Karten (in eingeklappten Ordnern verborgen)
+            ForEach(app.eintraege.filter {
+                !app.istVerborgen($0) && (app.istMarkiert(.karte($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
+            }) { e in
+                KarteAnsicht(e: e).equatable()
+                    .frame(width: e.breite, height: e.hoehe, alignment: .topLeading)
+                    .offset(x: e.x, y: e.y)
+                    .opacity(app.passt(e) ? 1 : 0.16)
+            }
+            // Notizen ganz vorne – liegen über den Elementen
+            // (in eingeklappten Ordnern verborgen)
+            ForEach(app.notizen.filter {
+                !app.istVerborgenN($0) && (app.istMarkiert(.notiz($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
+            }) { n in
+                NotizAnsicht(n: n).equatable()
+                    .frame(width: n.breite, height: n.hoehe, alignment: .topLeading)
+                    .offset(x: n.x, y: n.y)
+                    .opacity(app.passtN(n) ? 1 : 0.16)
+            }
+            // Beschriftungen und Lösch-Punkte der Verbindungen (ganz vorne, anklickbar)
+            ForEach(app.verbindungen) { v in VerbindungPunkt(v: v, zoom: zoom, hover: hover == v.id, aktiv: $aktiv).equatable() }
+        }
     }
 }
 

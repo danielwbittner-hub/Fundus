@@ -14,6 +14,15 @@ enum Sichtbereich {
                       width: breite * (1 + 2 * rand), height: hoehe * (1 + 2 * rand))
     }
 
+    /// Wie `ausschnitt`, aber nach außen auf ein Raster von einer Viertel-Fensterbreite gerundet: Der Wert bleibt beim Schwenken über
+    /// diese Strecke gleich. Rand je Seite damit zwischen `rand` und `rand + raster` Fenstergrößen.
+    static func gerastert(fenster: CGSize, zoom: Double, schwenk: CGSize, rand: Double = 0.25, raster: Double = 0.25) -> CGRect? {
+        guard let a = ausschnitt(fenster: fenster, zoom: zoom, schwenk: schwenk, rand: rand) else { return nil }
+        let w = fenster.width / zoom * raster, h = fenster.height / zoom * raster
+        let x = (a.minX / w).rounded(.down) * w, y = (a.minY / h).rounded(.down) * h
+        return CGRect(x: x, y: y, width: (a.maxX / w).rounded(.up) * w - x, height: (a.maxY / h).rounded(.up) * h - y)
+    }
+
     /// Soll das Objekt `r` (Leinwandkoordinaten) eine Ansicht bekommen? `nil` = ja (nicht filtern).
     static func beruehrt(_ ausschnitt: CGRect?, _ r: CGRect) -> Bool {
         guard let ausschnitt else { return true }

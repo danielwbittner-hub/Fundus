@@ -319,22 +319,18 @@ struct RasterZeichnung: View {
             guard stil != .aus, s > (stil == .punkte ? 7 : 14) else { return }
             let ox = schwenk.width.truncatingRemainder(dividingBy: s)
             let oy = schwenk.height.truncatingRemainder(dividingBy: s)
-            // Alles in EINEN Pfad sammeln und einmal zeichnen (statt pro Punkt/Linie).
-            var pfad = Path()
-            var y = oy - s
             switch stil {
             case .punkte:
-                let r = max(1.0, 1.4 * zoom)
-                while y < size.height + s {
-                    var x = ox - s
-                    while x < size.width + s {
-                        pfad.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-                        x += s
-                    }
-                    y += s
-                }
-                ctx.fill(pfad, with: .color(Design.raster))
+                // Eine Kachel mit einem Punkt, von der Grafikkarte wiederholt. Einzeln gezeichnet waren es weit herausgezoomt
+                // Zehntausende Punkte je Bild – der größte Bremser beim Schwenken.
+                let farbe = Design.raster.resolve(in: ctx.environment).cgColor
+                guard let kachel = Self.punktKachel(abstand: s, radius: max(1.0, 1.4 * zoom), farbe: farbe) else { return }
+                ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                         with: .tiledImage(Image(decorative: kachel, scale: 1), origin: CGPoint(x: ox - s / 2, y: oy - s / 2),
+                                           scale: s / Double(kachel.width)))
             case .linien:
+                var pfad = Path()   // alles in EINEN Pfad sammeln und einmal zeichnen
+                var y = oy - s
                 var x = ox - s
                 while x < size.width + s { pfad.move(to: CGPoint(x: x, y: 0)); pfad.addLine(to: CGPoint(x: x, y: size.height)); x += s }
                 while y < size.height + s { pfad.move(to: CGPoint(x: 0, y: y)); pfad.addLine(to: CGPoint(x: size.width, y: y)); y += s }
@@ -344,5 +340,17 @@ struct RasterZeichnung: View {
             }
         }
         .allowsHitTesting(false)
+    }
+
+    /// Ein Rasterfeld mit dem Punkt in der Mitte, in doppelter Auflösung; `tiledImage(scale:)` streckt es exakt auf den Abstand.
+    static func punktKachel(abstand: Double, radius: Double, farbe: CGColor) -> CGImage? {
+        let pixel = Int((abstand * 2).rounded(.up))
+        guard pixel > 0, let c = CGContext(data: nil, width: pixel, height: pixel, bitsPerComponent: 8, bytesPerRow: 0,
+                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let r = radius * Double(pixel) / abstand, mitte = Double(pixel) / 2
+        c.setFillColor(farbe)
+        c.fillEllipse(in: CGRect(x: mitte - r, y: mitte - r, width: r * 2, height: r * 2))
+        return c.makeImage()
     }
 }

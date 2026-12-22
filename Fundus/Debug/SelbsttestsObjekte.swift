@@ -180,6 +180,36 @@ extension Selbsttests {
             guard let a = await bild(verschoben: 0), let b = await bild(verschoben: 60) else { return "Fenster ließ sich nicht zeichnen" }
             return a != b ? nil : "Bildmitte nach dem Schwenk unverändert"
         }
+
+        // Regression zur `ObjektEbene`: Sie wird nur bei neuem Ausschnitt oder Zoom ausgewertet. Nach einem Sprung aus dem Leeren und beim
+        // Zoomen muss das Bild sofort dasselbe zeigen wie nach einer erzwungenen Neuberechnung.
+        registriere("Objekte: nach Sprung und Herauszoomen sind alle Karten da") {
+            let app = kontext.app
+            guard let e = app.eintraege.first(where: { !app.istVerborgen($0) }) else { return uebersprungen("keine Karte auf dieser Leinwand") }
+            guard let ansicht = Entwicklung.hauptFenster()?.contentView else { return "kein Hauptfenster" }
+            let zoom = app.zoom, schwenk = app.schwenk
+            defer { app.zoom = zoom; app.schwenk = schwenk }
+            let g = ansicht.bounds
+            let mitte = g.insetBy(dx: g.width * 0.35, dy: g.height * 0.35)
+            @MainActor func bild(zoom z: Double, weg: Double = 0) async -> Data? {
+                app.zoom = z
+                app.schwenk = CGSize(width: app.leinwandGroesse.width / 2 - (e.x + e.breite / 2) * z + weg,
+                                     height: app.leinwandGroesse.height / 2 - (e.y + e.hoehe / 2) * z + weg)
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                guard let rep = ansicht.bitmapImageRepForCachingDisplay(in: mitte) else { return nil }
+                ansicht.cacheDisplay(in: mitte, to: rep)
+                return rep.tiffRepresentation
+            }
+            var f: [String] = []
+            for (name, vonZoom, ziel) in [("Sprung aus dem Leeren", 1.2, 1.2), ("Herauszoomen", 4.0, 0.25), ("Hineinzoomen", 0.25, 1.5)] {
+                guard let leer = await bild(zoom: vonZoom, weg: 9000), let neu = await bild(zoom: ziel) else { return "Fenster ließ sich nicht zeichnen" }
+                _ = await bild(zoom: ziel * 1.05)   // anderer Zoom: die Ebene wird sicher neu berechnet
+                guard let richtig = await bild(zoom: ziel) else { return "Fenster ließ sich nicht zeichnen" }
+                if neu == leer { f.append("\(name): Bild unverändert leer") }
+                if neu != richtig { f.append("\(name): das Bild zeigte nicht den richtigen Stand") }
+            }
+            return f.isEmpty ? nil : f.joined(separator: "; ")
+        }
     }
 }
 #endif

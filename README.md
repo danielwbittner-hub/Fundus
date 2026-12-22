@@ -204,7 +204,7 @@ Mac eine Vorschau (QuickLook-abhängig); dann zeigt Fundus ein Typ-Symbol.
 
 **Maus & Trackpad:** Leinwand schwenken = **Leertaste halten + ziehen**, Bereich verschieben =
 **⌥ halten + ziehen**, Zoomen = **⌘ + Scrollrad**, Mehrfachauswahl = **⇧-Klick** oder auf leerer
-Fläche ziehen, Schnellvorschau = **Leertaste** antippen.
+Fläche ziehen, Schnellvorschau = **Leertaste** antippen, Fenster auf Bildschirmgröße = **Doppelklick in die Titelzeile**.
 
 ---
 
@@ -213,6 +213,8 @@ Fläche ziehen, Schnellvorschau = **Leertaste** antippen.
 **1.3.1**
 
 - Behoben: Beim Schwenken und Zoomen wurde die Leinwand nicht neu gezeichnet; Karten und Verbindungslinien blieben stehen oder saßen versetzt, bis etwas anderes (etwa eine Auswahl) ein Neuzeichnen auslöste.
+- Doppelklick in die Titelzeile: Das Fenster füllt den Bildschirm, ein zweiter Doppelklick stellt die alte Größe wieder her (wer in den Systemeinstellungen „Im Dock ablegen“ oder „Nichts“ gewählt hat, behält das).
+- Damit das Neuzeichnen möglichst wenig bremst: Das Punktraster wird als wiederholte Kachel gezeichnet, und die Objekte werden beim Schwenken meist nur verschoben statt neu berechnet.
 
 **1.3**
 

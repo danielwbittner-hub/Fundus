@@ -1,6 +1,6 @@
 # Entwicklungsstand FUNDUS 1.3
 
-Stand: Branch `redesign-1.3`, **nichts committet**, Version 1.3 (Build 4). Quellen: `Werkzeuge/LOGIK.md` und `Werkzeuge/logik/*.md`
+Stand: Branch `redesign-1.3`, Version 1.3.1 (Build 6). Quellen: `Werkzeuge/LOGIK.md` und `Werkzeuge/logik/*.md`
 (Logik), `docs/UNDO-AUDIT.md` (Widerrufen), die Berichte der Pakete U1 bis U9. Gebaut und geprüft wurde auf **einem** Mac
 (Apple Silicon, macOS 27). Dieses Dokument nennt auch, was nicht geprüft ist.
 
@@ -19,7 +19,7 @@ Stand: Branch `redesign-1.3`, **nichts committet**, Version 1.3 (Build 4). Quell
 | Widerrufen | Siehe `docs/UNDO-AUDIT.md`: alle Änderungen am Inhalt einer Leinwand, bis 80 Schritte, ⌘Z geht bei Cursor im Textfeld an das Feld. |
 | Hilfe, Kürzel, Onboarding (U9) | Hilfe um Präsentation, HTML-Paket, Bedeutung und Vorschläge, Spotlight, Widerrufen, Sync ergänzt; Kürzel-Übersicht mit festen Menübefehlen und allen Präsentationstasten; einmalige Seite „Neu in FUNDUS 1.3“ (Merker `neuInVersionGesehen`, Hilfe → „Neu in FUNDUS 1.3“, Sprung in die Einstellungen). Neue Installationen sehen sie nie, die Werkbank (`-Fundus…`) zeigt sie nie ungefragt. Der automatische Weg ist im Selbsttest mit eigenen Einstellungen belegt (erscheint einmal, nicht bei offenem Overlay, nicht ein zweites Mal); **ein echter Start nach einem Update von 1.2 wurde nicht von Hand geprüft** (siehe 5). |
 | `datei_geaendert` nachtragen | Beim Öffnen einer Leinwand liest `AppModell.trageZeitenNach` die Änderungszeit der Dateien (nur Dateisystem, kein Netz) und schreibt Abweichungen über `Ablage.trageDateiZeitenNach` (nur ab 1 s Unterschied); Test in `SelbsttestsSammlungenUI`. „Zuletzt geändert“ und „Länger unberührt“ stimmen damit auch für ältere Karten. |
-| Version | `project.yml`: `MARKETING_VERSION` und `CFBundleShortVersionString` 1.3, `CURRENT_PROJECT_VERSION` und `CFBundleVersion` 4. Gelesen wird sie von `Sperrdatei`, `HTMLExport` und `build-dmg.command` aus dem Bundle; nirgends steht eine feste Nummer. |
+| Version | `project.yml`: `MARKETING_VERSION` und `CFBundleShortVersionString` 1.3.1, `CURRENT_PROJECT_VERSION` und `CFBundleVersion` 6. Gelesen wird sie von `Sperrdatei`, `HTMLExport` und `build-dmg.command` aus dem Bundle; nirgends steht eine feste Nummer. |
 
 Die zwölf Pflichtpunkte der Integration (Anbindung nacheinander, wiederholbares Öffnen, Vorab-Sicherung abseits des Haupt-Threads,
 Rückgabewerte der Ablage-Schreiber, nacheinander laufende Sicherungen, SQL-Funktionen auf Zweitverbindungen, graue Zeile für stillgelegte
@@ -29,6 +29,11 @@ bestätigt wurden im letzten Lauf: `oeffnetGerade` in `starteFallsMoeglich`/`wae
 in `Ablage+Sammlungen.swift`, „Ziel nicht mehr vorhanden“ im `SammlungEditor`, Netz-Hinweis der Kurzbefehle in
 `EinstellungenSpotlight`. **Nicht lückenlos geprüft:** dass jeder Aufrufer eines `Bool`-Schreibers das Ergebnis auswertet (Stichproben:
 Widerrufen und Export melden Fehler; eine Prüfung aller Aufrufstellen steht aus).
+
+### Nachtrag 1.3.1 (Build 6)
+
+- **Doppelklick in die Titelzeile** füllt die nutzbare Bildschirmfläche und geht beim nächsten Mal zurück (`FensterStil`, `titelDoppelklickRahmen`; Selbsttest mit erzeugten Mausereignissen, noch kein Klick von Hand).
+- **Tempo:** Punktraster als wiederholte Kachel (`RasterZeichnung`), Objekte in `ObjektEbene` mit gerastertem Sichtbereich (Selbsttest „nach Sprung und Herauszoomen sind alle Karten da“, Gegenprobe schlägt an). Gemessen in einer optimierten Kopie, Fenster 3000 × 1540, synthetische Karten, **Bildschirm dabei gesperrt** (Absolutwerte daher unsicher). „Vorher“ ist Build 5 (mit Leinwand-Fix), nicht das veröffentlichte 1.3, das beim Schwenken gar nicht neu zeichnete. ms je Schwenkschritt bei 100/50/25 %: 300 Karten 21/46/134 → 7/31/32, 2000 Karten 29/92/132 → 17/58/90; Zoomen unverändert (rund 21 bzw. 110 ms). Ohne Gewinn verworfen: Ebene vom Zoom entkoppeln, Kartenschatten auf schlichte Fläche legen. Karten ziehen ist unverändert (300 Karten: rund 32 ms je Schritt einzeln, rund 93 ms alle zusammen).
 
 ## 2. Geprüft (Mac dieses Laufs)
 

@@ -223,16 +223,55 @@ struct FensterMerker: NSViewRepresentable {
 /// ≈ 60 × pro Sekunde). Die Leinwand beginnt unter der Titelleiste (`HauptAnsicht`): Karten laufen nie unter dem Titeltext durch.
 struct FensterStil: NSViewRepresentable {
     final class Halter: NSView {
+        private var wacht: Any?
+        private var zuvor: NSRect?              // Größe vor dem Maximieren
+        private var schluckeLoslassen = false
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if let wacht { NSEvent.removeMonitor(wacht); self.wacht = nil }
             guard let w = window else { return }
             w.titlebarSeparatorStyle = .none
             w.backgroundColor = Design.leinwandNS
+            // Auch das Loslassen: je nach System löst AppKit den Titelzeilen-Doppelklick erst dort aus.
+            wacht = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] e in
+                guard let self else { return e }
+                if e.type == .leftMouseUp {
+                    defer { self.schluckeLoslassen = false }
+                    return self.schluckeLoslassen ? nil : e
+                }
+                self.schluckeLoslassen = self.doppelklick(e)
+                return self.schluckeLoslassen ? nil : e
+            }
+        }
+
+        /// Doppelklick in die Titelzeile → ganze nutzbare Bildschirmfläche, noch einmal → zurück. Ersetzt das Zoomen des Systems;
+        /// wer dort „Im Dock ablegen“ oder „Nichts“ eingestellt hat, behält das.
+        private func doppelklick(_ e: NSEvent) -> Bool {
+            guard e.clickCount == 2, let w = window, e.window === w, w.attachedSheet == nil, !w.styleMask.contains(.fullScreen),
+                  let schirm = w.screen, e.locationInWindow.y > w.contentLayoutRect.maxY,
+                  !["Minimize", "None"].contains(UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "") else { return false }
+            for knopf in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                if let b = w.standardWindowButton(knopf), b.convert(b.bounds, to: nil).contains(e.locationInWindow) { return false }
+            }
+            let neu = titelDoppelklickRahmen(jetzt: w.frame, sichtbar: schirm.visibleFrame, zuvor: zuvor)
+            if neu == schirm.visibleFrame { zuvor = w.frame }
+            w.setFrame(neu, display: true, animate: true)
+            return true
         }
     }
 
     func makeNSView(context: Context) -> NSView { Halter() }
     func updateNSView(_ v: NSView, context: Context) {}
+}
+
+/// Neuer Fensterrahmen nach einem Doppelklick in die Titelzeile: die ganze nutzbare Fläche, beim nächsten Mal wieder die alte Größe
+/// (ohne gemerkte Größe, etwa nach einem Neustart in voller Größe: 80 %, zentriert). Reine Rechnung, vom Selbsttest geprüft.
+func titelDoppelklickRahmen(jetzt: CGRect, sichtbar: CGRect, zuvor: CGRect?) -> CGRect {
+    let voll = abs(jetzt.minX - sichtbar.minX) < 2 && abs(jetzt.minY - sichtbar.minY) < 2
+        && abs(jetzt.width - sichtbar.width) < 2 && abs(jetzt.height - sichtbar.height) < 2
+    guard voll else { return sichtbar }
+    return zuvor ?? sichtbar.insetBy(dx: sichtbar.width * 0.1, dy: sichtbar.height * 0.1)
 }
 
 // MARK: - Inspektor-Gruppe

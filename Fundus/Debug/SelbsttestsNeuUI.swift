@@ -135,12 +135,40 @@ extension Selbsttests {
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
 
-        registriere("Version: App meldet 1.3.1 (Build 5), wie in project.yml") {
+        registriere("Fenster: Doppelklick in die Titelzeile füllt den Bildschirm und geht wieder zurück") {
+            var f: [String] = []
+            let s = CGRect(x: 0, y: 25, width: 1500, height: 900), k = CGRect(x: 100, y: 100, width: 1000, height: 700)
+            if titelDoppelklickRahmen(jetzt: k, sichtbar: s, zuvor: nil) != s { f.append("Rechnung: kleines Fenster wird nicht voll") }
+            if titelDoppelklickRahmen(jetzt: s, sichtbar: s, zuvor: k) != k { f.append("Rechnung: volles Fenster geht nicht zurück") }
+            if !s.contains(titelDoppelklickRahmen(jetzt: s, sichtbar: s, zuvor: nil)) { f.append("Rechnung: ohne gemerkte Größe außerhalb") }
+
+            guard let w = Entwicklung.hauptFenster(), let schirm = w.screen else { return "kein Hauptfenster" }
+            let anfang = w.frame
+            defer { w.setFrame(anfang, display: true) }
+            let klein = CGRect(x: schirm.visibleFrame.minX + 40, y: schirm.visibleFrame.minY + 40, width: 1000, height: 700)
+            @MainActor func doppelklick() async {
+                let p = NSPoint(x: w.frame.width / 2, y: (w.contentLayoutRect.maxY + w.frame.height) / 2)
+                for typ in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let e = NSEvent.mouseEvent(with: typ, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1) { NSApp.sendEvent(e) }
+                }
+                try? await Task.sleep(nanoseconds: 700_000_000)
+            }
+            w.setFrame(klein, display: true)
+            let vorher = w.frame
+            await doppelklick()
+            if w.frame != schirm.visibleFrame { f.append("nach dem Doppelklick \(w.frame) statt \(schirm.visibleFrame)") }
+            await doppelklick()
+            if w.frame != vorher { f.append("nach dem zweiten \(w.frame) statt \(vorher)") }
+            return f.isEmpty ? nil : f.joined(separator: "; ")
+        }
+
+        registriere("Version: App meldet 1.3.1 (Build 6), wie in project.yml") {
             let info = Bundle.main.infoDictionary ?? [:]
             let kurz = info["CFBundleShortVersionString"] as? String, build = info["CFBundleVersion"] as? String
             var f: [String] = []
             if kurz != "1.3.1" { f.append("CFBundleShortVersionString „\(kurz ?? "nil")“ statt 1.3.1") }
-            if build != "5" { f.append("CFBundleVersion „\(build ?? "nil")“ statt 5") }
+            if build != "6" { f.append("CFBundleVersion „\(build ?? "nil")“ statt 6") }
             // 1.3.x behebt nur Fehler, keine neue Seite
             if kurz?.hasPrefix(NeuInVersion.seite) != true { f.append("Seite „Neu in …“ gehört zu \(NeuInVersion.seite), die App ist \(kurz ?? "nil")") }
             return f.isEmpty ? nil : f.joined(separator: "; ")
