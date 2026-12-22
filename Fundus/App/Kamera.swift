@@ -12,6 +12,8 @@ final class Kamera: ObservableObject {
 /// Packt den Körper einer Ansicht, die Zoom oder Schwenk zeichnet (Leinwand, Verbindungen, Mini-Karte, Zoom-Zahl): nur dieser Teilbaum
 /// wertet bei jeder Kamerabewegung neu aus, alle übrigen Ansichten bleiben unberührt. Er wertet auch bei jeder Änderung von `app` neu
 /// aus (die umschließende Ansicht beobachtet `app`), ersetzt also den bisherigen Zustand nur um die Kamera.
+/// REGEL: Zoom und Schwenk vor jeder später laufenden Closure (`GeometryReader`, `Canvas`, `ForEach`) in Konstanten lesen und darin
+/// diese verwenden. Liest die Closure sie erst selbst über `app`, hält SwiftUI sie für unverändert und zeichnet den alten Stand weiter.
 /// Ohne Umgebungsobjekt `Kamera`: `app.kamera` kommt aus dem vorhandenen `AppModell` (Export und Selbsttests setzen nur `app`).
 struct KameraLeser<Inhalt: View>: View {
     @EnvironmentObject private var app: AppModell

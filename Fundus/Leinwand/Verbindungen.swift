@@ -63,8 +63,8 @@ struct VerbindungenCanvas: View {
 
     var body: some View {
         KameraLeser {
+            let z = app.zoom, sx = app.schwenk.width, sy = app.schwenk.height   // außerhalb der Canvas-Closure (Regel: `KameraLeser`)
             Canvas { ctx, _ in
-                let z = app.zoom, sx = app.schwenk.width, sy = app.schwenk.height
                 for akzent in [false, true] {
                     for v in app.verbindungen {
                         let an = v.id == hervorgehoben || app.istMarkiert(v.von) || app.istMarkiert(v.nach)
@@ -87,8 +87,8 @@ struct HilfslinienCanvas: View {
     }
 
     private var zeichnung: some View {
-        Canvas { ctx, _ in
-            let z = app.zoom, sx = app.schwenk.width, sy = app.schwenk.height
+        let z = app.zoom, sx = app.schwenk.width, sy = app.schwenk.height   // außerhalb der Canvas-Closure (Regel: `KameraLeser`)
+        return Canvas { ctx, _ in
             for l in app.hilfslinien {
                 var p = Path()
                 if l.vertikal {

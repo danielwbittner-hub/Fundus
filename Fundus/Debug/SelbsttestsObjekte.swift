@@ -156,6 +156,30 @@ extension Selbsttests {
             }
             return fehler.isEmpty ? nil : fehler.joined(separator: ", ")
         }
+
+        // Regression: Karten blieben bei reinen Kamerabewegungen stehen (Regel: `KameraLeser`). Zwei Schritte, weil der erste
+        // nach einer Änderung an `app` auch mit dem Fehler noch gezeichnet wurde.
+        registriere("Objekte: reine Kamerabewegung zeichnet die Leinwand neu") {
+            let app = kontext.app
+            guard let e = app.eintraege.first(where: { !app.istVerborgen($0) }) else { return uebersprungen("keine Karte auf dieser Leinwand") }
+            guard let ansicht = Entwicklung.hauptFenster()?.contentView else { return "kein Hauptfenster" }
+            let zoom = app.zoom, schwenk = app.schwenk
+            defer { app.zoom = zoom; app.schwenk = schwenk }
+            // Nur die Mitte: Mini-Karte, Zoomzahl und die übrigen Paneele folgen der Kamera auch so.
+            let g = ansicht.bounds
+            let mitte = g.insetBy(dx: g.width * 0.35, dy: g.height * 0.35)
+            @MainActor func bild(verschoben dx: Double) async -> Data? {
+                app.zoom = 1
+                app.schwenk = CGSize(width: app.leinwandGroesse.width / 2 - (e.x + e.breite / 2) + dx,
+                                     height: app.leinwandGroesse.height / 2 - (e.y + e.hoehe / 2))
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                guard let rep = ansicht.bitmapImageRepForCachingDisplay(in: mitte) else { return nil }
+                ansicht.cacheDisplay(in: mitte, to: rep)
+                return rep.tiffRepresentation
+            }
+            guard let a = await bild(verschoben: 0), let b = await bild(verschoben: 60) else { return "Fenster ließ sich nicht zeichnen" }
+            return a != b ? nil : "Bildmitte nach dem Schwenk unverändert"
+        }
     }
 }
 #endif

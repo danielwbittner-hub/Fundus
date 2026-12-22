@@ -61,11 +61,12 @@ struct EckGriffe: View {
 
     var body: some View {
         KameraLeser {
+            let faktor = skala, weg = versatz   // als Werte einfangen (Regel: `KameraLeser`)
             ZStack {
                 ForEach(ecken, id: \.self) { ecke in
                     knopf(ecke)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: ecke.ausrichtung)
-                        .offset(x: (ecke.rechts ? versatz : -versatz) * skala, y: (ecke.unten ? versatz : -versatz) * skala)   // aus der Ecke (Mitte 11) auf die Rundung (Mitte 4)
+                        .offset(x: (ecke.rechts ? weg : -weg) * faktor, y: (ecke.unten ? weg : -weg) * faktor)   // aus der Ecke (Mitte 11) auf die Rundung (Mitte 4)
                 }
             }
         }
@@ -117,18 +118,19 @@ struct LeinwandView: View {
     var body: some View { KameraLeser { flaeche } }
 
     private var flaeche: some View {
-        GeometryReader { geo in
+        let zoom = app.zoom, schwenk = app.schwenk   // als Werte einfangen (Regel: `KameraLeser`); Gesten und Drop lesen weiter live
+        return GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 Design.leinwand
                     .contentShape(Rectangle())
                     .onTapGesture { app.leereAuswahl() }   // Deselektieren nur im Leeren
-                RasterHintergrund(zoom: app.zoom, schwenk: app.schwenk)
+                RasterHintergrund(zoom: zoom, schwenk: schwenk)
                 // Verbindungslinien in Bildschirm-Koordinaten (Vektor, bei jedem
                 // Zoom gestochen scharf – keine Pixelung durch scaleEffect).
                 VerbindungenCanvas(hervorgehoben: aktiveVerbindung)
 
                 // Sichtbereichs-Auswahl: nur Objekte nahe am Ausschnitt (und alles Gewählte) bekommen eine Ansicht (Logik/Leinwand/Sichtbereich.swift).
-                let sicht = Sichtbereich.ausschnitt(fenster: geo.size, zoom: app.zoom, schwenk: app.schwenk)
+                let sicht = Sichtbereich.ausschnitt(fenster: geo.size, zoom: zoom, schwenk: schwenk)
                 ZStack(alignment: .topLeading) {
                     // Übergeordnete Bereiche ganz hinten
                     ForEach(app.rahmenListe.filter { Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)) }) { r in
@@ -161,15 +163,15 @@ struct LeinwandView: View {
                             .opacity(app.passtN(n) ? 1 : 0.16)
                     }
                     // Beschriftungen und Lösch-Punkte der Verbindungen (ganz vorne, anklickbar)
-                    ForEach(app.verbindungen) { v in VerbindungPunkt(v: v, zoom: app.zoom, hover: aktiveVerbindung == v.id, aktiv: $aktiveVerbindung).equatable() }
+                    ForEach(app.verbindungen) { v in VerbindungPunkt(v: v, zoom: zoom, hover: aktiveVerbindung == v.id, aktiv: $aktiveVerbindung).equatable() }
                 }
                 .frame(width: 1, height: 1, alignment: .topLeading)
                 // Höhere Rasterauflösung beim Hineinzoomen → Schrift/Icons bleiben
                 // scharf. Auf 4× gedeckelt und quantisiert (nur an ganzen Stufen),
                 // damit der Backing-Store nicht unnötig groß wird / bei jedem Tick springt.
-                .environment(\.displayScale, min(4, max(2, app.zoom.rounded(.up))))
-                .scaleEffect(app.zoom, anchor: .topLeading)
-                .offset(app.schwenk)
+                .environment(\.displayScale, min(4, max(2, zoom.rounded(.up))))
+                .scaleEffect(zoom, anchor: .topLeading)
+                .offset(schwenk)
 
                 // Andock-Hilfslinien (über den Objekten, in Bildschirmkoordinaten)
                 HilfslinienCanvas()
