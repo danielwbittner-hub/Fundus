@@ -67,6 +67,18 @@ struct NotizInhalt: View {
 
     // MARK: Zeilen erkennen
 
+    /// Text mit umgeschaltetem Häkchen in Zeile `index`; nil, wenn dort keine Checkliste steht.
+    static func abgehakt(_ text: String, zeile index: Int) -> String? {
+        var zeilen = text.components(separatedBy: "\n")
+        guard zeilen.indices.contains(index),
+              let r = zeilen[index].range(of: #"^(\s*)-\s\[( |x|X)\]\s"#, options: .regularExpression) else { return nil }
+        let marke = zeilen[index][r]
+        let neu = marke.contains("[ ]") ? marke.replacingOccurrences(of: "[ ]", with: "[x]")
+            : marke.replacingOccurrences(of: "[x]", with: "[ ]").replacingOccurrences(of: "[X]", with: "[ ]")
+        zeilen[index].replaceSubrange(r, with: neu)
+        return zeilen.joined(separator: "\n")
+    }
+
     /// Checkliste: liefert (abgehakt, Resttext) oder nil.
     static func checkliste(_ z: String) -> (Bool, String)? {
         let t = z.drop(while: { $0 == " " })

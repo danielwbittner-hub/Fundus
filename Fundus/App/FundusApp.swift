@@ -79,7 +79,7 @@ struct FundusApp: App {
             CommandGroup(after: .importExport) {   // Datei → Exportieren (die übrigen Exporte stehen unter „Ansicht“)
                 Menu("Exportieren") {
                     Button("Als HTML-Paket …") { app.oeffneHTMLExport() }
-                        .disabled(app.praesentiert || app.htmlExportLaeuft)
+                        .disabled(app.praesentiert || app.htmlExportLaeuft || app.kanbanAktiv)
                     if app.htmlExportLaeuft { Button("HTML-Export abbrechen") { app.brecheHTMLExportAb() }.disabled(app.praesentiert) }
                 }
             }
@@ -121,16 +121,20 @@ struct FundusApp: App {
                     Divider()
                     Button(app.verbindenModus ? "Verbinden beenden" : "Verbinden") { app.verbindungModusUmschalten() }
                         .kuerzel(kuerzel.kuerzel(.verbinden))
-                    Divider()
-                    Button("Neue Leinwand") { app.neueLeinwand() }.kuerzel(kuerzel.kuerzel(.neueLeinwand))
+                }
+                .disabled(app.praesentiert || app.kanbanAktiv)
+                Divider()
+                Button("Neue Leinwand") { app.neueLeinwand() }.kuerzel(kuerzel.kuerzel(.neueLeinwand)).disabled(app.praesentiert)
+                Menu("Neues Board") {
+                    ForEach(KanbanVorlage.allCases) { v in Button(v.titel) { app.neuesKanban(v) } }
                 }
                 .disabled(app.praesentiert)
             }
             CommandMenu("Ansicht") {
                 Button("Präsentation starten") { app.startePraesentation() }
-                    .kuerzel(kuerzel.kuerzel(.praesentation)).disabled(app.praesentiert)
+                    .kuerzel(kuerzel.kuerzel(.praesentation)).disabled(app.praesentiert || app.kanbanAktiv)
                 Button("Präsentation ab gewähltem Bereich") { app.startePraesentation(ab: app.aktiverRahmen) }
-                    .kuerzel(kuerzel.kuerzel(.praesentationAbBereich)).disabled(app.praesentiert || app.aktiverRahmen == nil)
+                    .kuerzel(kuerzel.kuerzel(.praesentationAbBereich)).disabled(app.praesentiert || app.kanbanAktiv || app.aktiverRahmen == nil)
                 Button("Präsentation beenden") { app.beendePraesentation() }.disabled(!app.praesentiert)   // Esc und ⌘W beenden im Tastenmonitor
                 Divider()
                 Group {
@@ -152,10 +156,10 @@ struct FundusApp: App {
                     Button("Paket exportieren …") { app.exportierePaket(nurAuswahl: false) }
                     Button("Leinwand drucken …") { app.druckeLeinwand() }
                         .keyboardShortcut("p", modifiers: .command)
-                    Divider()
-                    Button("Tastaturbefehle…") { app.zeigeKuerzel = true }.kuerzel(kuerzel.kuerzel(.uebersicht))
                 }
-                .disabled(app.praesentiert)
+                .disabled(app.praesentiert || app.kanbanAktiv)
+                Divider()
+                Button("Tastaturbefehle…") { app.zeigeKuerzel = true }.kuerzel(kuerzel.kuerzel(.uebersicht)).disabled(app.praesentiert)
             }
         }
 
@@ -222,7 +226,7 @@ struct HauptAnsicht: View {
         app.praesentation != nil || app.zeigePalette || app.zeigeKuerzel || app.zeigeHilfe || app.zeigeNeu || app.zeigeGesundheit
             || app.zeigeReparatur || app.linkSheet || app.zeigeHaftung || app.zeigeHTMLPanel
             || app.sammlungEditor != nil || app.sammlungLoeschKandidat != nil || app.alleVorschlaegeFrage != nil
-            || app.zeigeSyncDetails || app.sperrFrage != nil || app.leinwandLoeschKandidat != nil
+            || app.zeigeSyncDetails || app.sperrFrage != nil || app.leinwandLoeschKandidat != nil || app.kanbanLoeschKandidat != nil
     }
 
     private var loeschBinding: Binding<Bool> {
@@ -247,6 +251,9 @@ struct HauptAnsicht: View {
             if ev.type == .scrollWheel {
                 // Nur Wischen auf dem Leinwand-Fenster gehört der Leinwand – nicht Einstellungen oder Popovern.
                 if let f = bezug.fenster, ev.window !== f { return ev }
+                var board = false
+                MainActor.assumeIsolated { board = app.kanbanAktiv }
+                if board { return ev }   // Kanban-Board: Wischen und Mausrad scrollen das Board, die Leinwand dahinter bleibt stehen
                 var praesentiert = false
                 MainActor.assumeIsolated { praesentiert = app.praesentation != nil }
                 if praesentiert { return nil }   // Präsentation: Schwenken und ⌘+Scroll-Zoom gesperrt (beides speicherte die Folienkamera)
@@ -298,7 +305,15 @@ struct HauptAnsicht: View {
                 || (QuickLookVorschau.shared.sichtbar && ev.window is QLPreviewPanel)
             var ueberlagert = false
             MainActor.assumeIsolated { ueberlagert = HauptAnsicht.ueberlagerungOffen(app) }
-            let kontextLeinwand = imLeinwandFenster && !ueberlagert && !imText
+            var board = false
+            MainActor.assumeIsolated { board = app.kanbanAktiv }
+            // Esc schließt im Board die offene Karte.
+            if board, ev.type == .keyDown, ev.keyCode == 53, imLeinwandFenster, !ueberlagert, !imText {
+                var zu = false
+                MainActor.assumeIsolated { if app.kanban.offeneKarte != nil { app.kanban.offeneKarte = nil; zu = true } }
+                if zu { return nil }
+            }
+            let kontextLeinwand = imLeinwandFenster && !ueberlagert && !imText && !board
             // Leertaste loslassen: Schwenk-Modus beenden (immer – sonst bliebe er hängen, wenn die Taste in einem Sheet losgelassen
             // wird); war es nur ein Tippen (kein Schwenken), QuickLook der gewählten Karte zeigen.
             if ev.type == .keyUp {
@@ -350,7 +365,7 @@ struct HauptAnsicht: View {
                 MainActor.assumeIsolated { app.spaceAktiv = true; app.spaceGezogen = false }
                 return nil
             }
-            if ev.keyCode == 53 {                    // Esc → Verbinden-Modus beenden, sonst den Filter der Leinwand aufheben
+            if ev.keyCode == 53, !board {            // Esc → Verbinden-Modus beenden, sonst den Filter der Leinwand aufheben
                 var verbraucht = false
                 MainActor.assumeIsolated {
                     if app.verbindenModus, imLeinwandFenster, !ueberlagert { app.verbindungAbbrechen(); verbraucht = true }
@@ -377,8 +392,10 @@ struct HauptAnsicht: View {
     var body: some View {
         ZStack(alignment: .top) {
             LeinwandView()   // beginnt unter der (durchsichtigen) Titelleiste, so wie die Chrome-Ebene
-                .allowsHitTesting(app.praesentation == nil)   // Präsentation: nichts verschieben, nichts markieren
-            leerHinweis
+                .allowsHitTesting(app.praesentation == nil && !app.kanbanAktiv)   // Präsentation und Board: nichts verschieben, nichts markieren
+                .accessibilityHidden(app.kanbanAktiv)
+            // Das Board deckt die Leinwand zu; sie bleibt darunter bestehen (sie misst die Fenstergröße, ihre Kamera bleibt stehen).
+            if app.kanbanAktiv { KanbanAnsicht(kanban: app.kanban) } else { leerHinweis }
             if app.chromeSichtbar { chrome.transition(.opacity) }
             if app.praesentation != nil { PraesentationEbene().transition(.opacity).zIndex(20) }
             if app.zeigePalette {
@@ -448,6 +465,14 @@ struct HauptAnsicht: View {
         } message: { f in
             Text("\(f.tags.count) Schlagworte werden zu „\(f.name)“ hinzugefügt: \(f.tags.joined(separator: ", ")). Mit ⌘Z lässt sich das rückgängig machen.")
         }
+        .alert("Board löschen?", isPresented: Binding(get: { app.kanbanLoeschKandidat != nil },
+                                                      set: { if !$0 { app.kanbanLoeschKandidat = nil } }),
+               presenting: app.kanbanLoeschKandidat) { _ in
+            Button("Löschen", role: .destructive) { app.bestaetigeKanbanLoeschen() }
+            Button("Abbrechen", role: .cancel) { app.kanbanLoeschKandidat = nil }
+        } message: { b in
+            Text("Das Board „\(b.name)“ wird mit allen Spalten und Karten gelöscht. Das lässt sich nicht widerrufen.")
+        }
         .sheet(item: $app.sammlungEditor) { e in
             SammlungEditor(entwurf: e).environmentObject(app)
         }
@@ -502,7 +527,7 @@ struct HauptAnsicht: View {
         VStack(spacing: 0) {
             Kopfleiste().padding(.top, Chrome.kopfOben)
             HStack(alignment: .top, spacing: Chrome.abstand) {
-                if SeitenleistenAbschnitt.vorhanden(in: app) { Seitenleiste(sam: app.sam) }
+                if !app.kanbanAktiv, SeitenleistenAbschnitt.vorhanden(in: app) { Seitenleiste(sam: app.sam) }
                 kontextZeile
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -511,7 +536,7 @@ struct HauptAnsicht: View {
         }
         .padding(.horizontal, Chrome.rand)
         .overlay(alignment: .bottom) { untenStapel.padding(.bottom, Chrome.rand) }
-        .overlay(alignment: .bottomTrailing) { MiniKarte().padding(Chrome.rand) }
+        .overlay(alignment: .bottomTrailing) { if !app.kanbanAktiv { MiniKarte().padding(Chrome.rand) } }
     }
 
     /// Sync-Banner, Filter-Pillen und Inspektor, mittig neben der Seitenleiste.
@@ -521,6 +546,9 @@ struct HauptAnsicht: View {
             if let m = meldungen.first {   // oberste Zeile: Chrome.kontextHoehe rechnet mit ihr (Chrome.bannerHoehe)
                 SyncBanner(meldung: m, weitere: meldungen.count - 1).transition(.move(edge: .top).combined(with: .opacity))
             }
+            if app.kanbanAktiv {
+                EmptyView()   // im Board nur der Sync-Hinweis: Filter und Inspektor gehören zur Leinwand
+            } else {
             if let s = app.symbolFilter {
                 SymbolfilterPille(symbol: s).transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -530,6 +558,7 @@ struct HauptAnsicht: View {
                 HervorhebungsPille(anzahl: h.count, anderswo: app.hervorhebungAnderswo).transition(.move(edge: .top).combined(with: .opacity))
             }
             InspektorLeiste()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.trailing, Chrome.kontextRechts(fensterBreite: app.leinwandGroesse.width, offen: seitenleisteOffen,
@@ -564,7 +593,7 @@ struct HauptAnsicht: View {
             if app.verbindenModus {
                 VerbindenHinweis().transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            WerkzeugDock()
+            if app.kanbanAktiv { KanbanDock(kanban: app.kanban) } else { WerkzeugDock() }
         }
         .hoverAnimation(value: app.exportMeldung)
         .hoverAnimation(value: app.htmlExportStatus)

@@ -9,11 +9,13 @@ struct Kopfleiste: View {
     var body: some View {
         let masse = Chrome.kopfMasse(fensterBreite: app.leinwandGroesse.width, rechts: rechts.width)
         HStack(spacing: Chrome.abstand) {
-            ReiterLeiste(maxBreite: masse.reiterMax)
+            ReiterLeiste(kanban: app.kanban, maxBreite: masse.reiterMax)
             Spacer(minLength: 0)
             HStack(spacing: Chrome.abstand) {
-                if !app.defekteEintraege.isEmpty { DefektChip() }
-                SuchKapsel(kompakt: masse.kompakt)
+                if !app.kanbanAktiv {   // Suche und Defekt-Chip gelten der Leinwand; das Board hat seinen eigenen Filter
+                    if !app.defekteEintraege.isEmpty { DefektChip() }
+                    SuchKapsel(kompakt: masse.kompakt)
+                }
                 AnsichtGruppe()
             }
             .misst($rechts)
@@ -29,6 +31,7 @@ struct Kopfleiste: View {
 struct ReiterLeiste: View {
     @EnvironmentObject var app: AppModell
     @EnvironmentObject var kuerzel: Tastenkuerzel
+    @ObservedObject var kanban: KanbanModell
     let maxBreite: CGFloat
     @State private var inhalt: CGSize = .zero
     @Namespace private var raum
@@ -40,6 +43,8 @@ struct ReiterLeiste: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Design.abstand.xs) {
                         ForEach(app.boards) { b in ReiterAnsicht(b: b, raum: raum).id(b.id) }
+                        if !kanban.boards.isEmpty { Trenner(.vertical, laenge: 16).padding(.horizontal, 2) }
+                        ForEach(kanban.boards) { b in KanbanReiter(b: b, raum: raum).id(b.id) }
                     }
                     .misst($inhalt)
                 }
@@ -47,14 +52,21 @@ struct ReiterLeiste: View {
                 .fixedSize(horizontal: false, vertical: true)
                 // Erst nach dem Layout rücken: Beim Anlegen einer Leinwand gibt es den neuen Reiter und seine Breite noch nicht.
                 .onChange(of: app.aktivBoard) { _, _ in zeigeAktiven(proxy) }
+                .onChange(of: app.aktivesKanban) { _, _ in zeigeAktiven(proxy) }
                 .onChange(of: inhalt.width) { _, _ in zeigeAktiven(proxy) }
                 .onChange(of: maxBreite) { _, _ in zeigeAktiven(proxy) }
                 .onAppear { zeigeAktiven(proxy) }
             }
-            IconKnopf(symbol: "plus", titel: "Neue Leinwand", kuerzel: k.belegt ? k.anzeige : "") { app.neueLeinwand() }
+            MenueKnopf(symbol: "plus", titel: "Neue Leinwand oder neues Board") {
+                Button(k.belegt ? "Neue Leinwand  (\(k.anzeige))" : "Neue Leinwand") { app.neueLeinwand() }
+                Section("Neues Board") {
+                    ForEach(KanbanVorlage.allCases) { v in Button(v.titel) { app.neuesKanban(v) } }
+                }
+            }
         }
         .padding(4)
         .federAnimation(value: app.aktivBoard)
+        .federAnimation(value: app.aktivesKanban)
         .paneel(in: Capsule(), dicht: true)
         .chromeFlaeche("reiter")
     }
@@ -63,7 +75,9 @@ struct ReiterLeiste: View {
     /// ausgeschwungen ist (mittendrin kennt der Streifen die Endbreite noch nicht und blieb sonst ein Stück zu kurz).
     private func zeigeAktiven(_ proxy: ScrollViewProxy) {
         for verzug in [0.0, 0.5] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + verzug) { proxy.scrollTo(app.aktivBoard, anchor: .center) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + verzug) {
+                if let id = app.aktivesKanban { proxy.scrollTo(id, anchor: .center) } else { proxy.scrollTo(app.aktivBoard, anchor: .center) }
+            }
         }
     }
 }
@@ -88,7 +102,7 @@ struct ReiterAnsicht: View {
                 .padding(.horizontal, Design.abstand.m).padding(.vertical, 6)
                 .background(Capsule().fill(Design.akzentTint))
         } else {
-            ReiterKapsel(aktiv: app.aktivBoard == b.id, raum: raum, aktion: { app.wechsleBoard(b.id) }) {
+            ReiterKapsel(aktiv: app.aktivBoard == b.id && !app.kanbanAktiv, raum: raum, aktion: { app.wechsleBoard(b.id) }) {
                 Text(b.name).lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth: 160)
                     .fixedSize(horizontal: true, vertical: false)   // Kapsel misst sich am Text, begrenzt auf 160 pt
@@ -114,6 +128,51 @@ struct ReiterAnsicht: View {
     private func commit() {
         app.benenneLeinwand(b.id, entwurf)
         bearbeite = false
+    }
+}
+
+/// Reiter eines Kanban-Boards (mit Board-Symbol): Klick zeigt es, Doppelklick benennt um, Kontextmenü löscht (mit Rückfrage).
+private struct KanbanReiter: View {
+    @EnvironmentObject var app: AppModell
+    let b: KanbanBoard
+    let raum: Namespace.ID
+    @State private var bearbeite = false
+    @State private var entwurf = ""
+    @FocusState private var fokus: Bool
+
+    var body: some View {
+        if bearbeite {
+            TextField("Name", text: $entwurf)
+                .textFieldStyle(.plain).font(Design.schrift.text.weight(.medium))
+                .focused($fokus).frame(width: 120)
+                .onSubmit { app.kanban.benenne(board: b.id, entwurf); bearbeite = false }
+                .onExitCommand { bearbeite = false }
+                .padding(.horizontal, Design.abstand.m).padding(.vertical, 6)
+                .background(Capsule().fill(Design.akzentTint))
+        } else {
+            ReiterKapsel(aktiv: app.aktivesKanban == b.id, raum: raum, aktion: { app.zeigeKanban(b.id) }) {
+                HStack(spacing: 5) {
+                    Image(systemName: "rectangle.split.3x1").font(.system(size: 11, weight: .medium))
+                    Text(b.name).lineLimit(1).truncationMode(.tail)
+                }
+                .frame(maxWidth: 160)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { starte() })
+            .contextMenu {
+                Button("Umbenennen") { starte() }
+                Divider()
+                Button("Board löschen …", role: .destructive) { app.kanbanLoeschKandidat = b }
+            }
+            .help("Board „\(b.name)“")
+            .accessibilityLabel("Board \(b.name)")
+        }
+    }
+
+    private func starte() {
+        entwurf = b.name
+        bearbeite = true
+        DispatchQueue.main.async { fokus = true }
     }
 }
 
@@ -236,8 +295,10 @@ private struct AnsichtGruppe: View {
         let k = kuerzel.kuerzel(.gesundheit)
         let dunkel = schema == .dark
         HStack(spacing: 2) {
-            ZoomMenue()
-            Trenner(.vertical, laenge: 16).padding(.horizontal, 2)
+            if !app.kanbanAktiv {
+                ZoomMenue()
+                Trenner(.vertical, laenge: 16).padding(.horizontal, 2)
+            }
             IconKnopf(symbol: dunkel ? "sun.max" : "moon", titel: dunkel ? "Heller Modus" : "Dunkler Modus") {
                 app.wechsleErscheinung()
             }
@@ -251,6 +312,15 @@ private struct AnsichtGruppe: View {
     }
 
     @ViewBuilder private var mehrMenue: some View {
+        if !app.kanbanAktiv { leinwandMenue }
+        Button("Hilfe / kurze Anleitung") { app.zeigeHilfe = true }
+        Button("Tastaturbefehle …") { app.zeigeKuerzel = true }
+        Button("Datenbank-Ordner wechseln …") {
+            if let u = Dateiauswahl.ordner() { Task { await app.waehleOrt(u) } }
+        }
+    }
+
+    @ViewBuilder private var leinwandMenue: some View {
         Button("Als Bild (PNG)") { app.exportiereLeinwand(alsPDF: false) }
         Button("Als PDF") { app.exportiereLeinwand(alsPDF: true) }
         Button("Drucken …") { app.druckeLeinwand() }
@@ -266,11 +336,6 @@ private struct AnsichtGruppe: View {
         Button("Präsentation ab gewähltem Bereich") { app.startePraesentation(ab: app.aktiverRahmen) }
             .disabled(app.aktiverRahmen == nil)
         Divider()
-        Button("Hilfe / kurze Anleitung") { app.zeigeHilfe = true }
-        Button("Tastaturbefehle …") { app.zeigeKuerzel = true }
-        Button("Datenbank-Ordner wechseln …") {
-            if let u = Dateiauswahl.ordner() { Task { await app.waehleOrt(u) } }
-        }
     }
 }
 

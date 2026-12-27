@@ -1387,7 +1387,7 @@ struct AblegeZiel: DropDelegate {
     }
 
     func validateDrop(info: DropInfo) -> Bool {
-        app.praesentation == nil && info.hasItemsConforming(to: [UTType.fileURL, UTType.url, UTType.plainText])
+        app.praesentation == nil && !app.kanbanAktiv && info.hasItemsConforming(to: [UTType.fileURL, UTType.url, UTType.plainText])
     }
 
     func performDrop(info: DropInfo) -> Bool {

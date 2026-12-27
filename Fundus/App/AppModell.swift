@@ -42,6 +42,11 @@ final class AppModell: ObservableObject {
     @Published var leinwandLoeschKandidat: BoardInfo? = nil
     /// Zustand der Seitenleisten-Abschnitte „Sammlungen“, „Aktivität“ und der Versionsgruppen (eigene Klasse: ändert nicht die ganze Leinwand).
     private(set) lazy var sam: SammlungenModell = { let m = SammlungenModell(app: self); m.beobachte(); return m }()
+    /// Kanban-Boards (eigenes Objekt wie `sam`). Zeigt das Fenster eines, ist `aktivesKanban` gesetzt; `aktivBoard` bleibt dabei die
+    /// zuletzt gezeigte Leinwand (dorthin schreiben Sichern und Widerrufen der Leinwand).
+    private(set) lazy var kanban: KanbanModell = { let m = KanbanModell(); m.melde = { [weak self] in self?.exportMeldung = $0 }; return m }()
+    @Published var aktivesKanban: String? = nil
+    @Published var kanbanLoeschKandidat: KanbanBoard? = nil
     @Published var trefferIDs: Set<Int>? = nil
     @Published var symbolFilter: String? = nil   // nur Objekte mit diesem Symbol zeigen
 
@@ -437,7 +442,9 @@ final class AppModell: ObservableObject {
         }
         // 2. Erst jetzt die bisherige Sammlung beenden: Spotlight abmelden (der Index bleibt), Pflegen anhalten, Leinwand speichern, Sperre löschen, Datenbank schließen.
         SpotlightDienst.gemeinsam.sammlungGeschlossen()
+        verlasseKanban()   // vor dem Sichern: danach ist die Datenbank zu
         if bereit { await stoppePflegen(); await sichereBeimBeenden() }
+        await kanban.schliesse()
         await beendeSync()
         dbOrt = ort
         do {
@@ -465,6 +472,7 @@ final class AppModell: ObservableObject {
             }
             boards = await neu.alleBoards()
             aktivBoard = boards.first?.id ?? 1
+            await kanban.oeffne(neu)
             #if DEBUG
             aktivBoard = Entwicklung.startBoard(boards) ?? aktivBoard   // DEBUG-Hook: -FundusBoard
             #endif
@@ -520,6 +528,7 @@ final class AppModell: ObservableObject {
                                        notizen: notizen, verbindungen: verbindungen, rahmen: rahmenListe) {
             NSLog("FUNDUS: Beim Beenden ließ sich der Stand der Leinwand nicht vollständig speichern.")
         }
+        await kanban.fertigGespeichert()
         await ablage.checkpoint()
         await beendeSync()   // Sperre löschen, Datenbank schließen: danach liegt nur noch Fundus.db im Ordner
     }
@@ -585,6 +594,7 @@ final class AppModell: ObservableObject {
     // MARK: Leinwände (Boards / Reiter)
 
     func wechsleBoard(_ id: Int) {
+        verlasseKanban()   // vor der Abfrage: Der Reiter der zuletzt gezeigten Leinwand führt sonst nicht zurück
         guard id != aktivBoard else { return }
         aktivBoard = id
         Task { await ladeBoardInhalt() }
@@ -592,6 +602,7 @@ final class AppModell: ObservableObject {
 
     func neueLeinwand() {
         guard let ablage else { return }
+        verlasseKanban()
         Task {
             let id = await ablage.neuesBoard(name: "Leinwand \(boards.count + 1)")
             boards = await ablage.alleBoards()
@@ -603,6 +614,7 @@ final class AppModell: ObservableObject {
     func dupliziereLeinwand(_ quelle: Int? = nil) {
         guard let ablage else { return }
         let q = quelle ?? aktivBoard
+        verlasseKanban()
         let basis = boards.first(where: { $0.id == q })?.name ?? "Leinwand"
         Task {
             let id = await ablage.dupliziereBoard(q, name: "\(basis) Kopie")
@@ -933,6 +945,7 @@ final class AppModell: ObservableObject {
     /// Leinwand legen und darauf aufmerksam machen.
     func empfangeVonDienst(_ pb: NSPasteboard) {
         guard bereit, praesentation == nil else { return }   // während der Präsentation ändert nichts die Leinwand
+        verlasseKanban()   // die Sendung landet auf der Leinwand – dann soll man sie auch sehen
         let mitte = CGPoint(x: (leinwandGroesse.width / 2 - schwenk.width) / zoom,
                             y: (leinwandGroesse.height / 2 - schwenk.height) / zoom)
         if verarbeitePasteboard(pb, an: mitte) {
@@ -1275,23 +1288,11 @@ final class AppModell: ObservableObject {
 
     /// Checklisten-Zeile (per Antippen) ab-/anhaken – schreibt `- [ ]` ⇄ `- [x]`.
     func toggleNotizCheckliste(_ id: Int, zeile index: Int) {
-        guard let i = notizen.firstIndex(where: { $0.id == id }) else { return }
-        var zeilen = notizen[i].text.components(separatedBy: "\n")
-        guard index >= 0, index < zeilen.count else { return }
-        let z = zeilen[index]
-        if let r = z.range(of: #"^(\s*)-\s\[( |x|X)\]\s"#, options: .regularExpression) {
-            let marke = z[r]
-            if marke.contains("[ ]") {
-                zeilen[index] = z.replacingCharacters(in: r, with: marke.replacingOccurrences(of: "[ ]", with: "[x]"))
-            } else {
-                zeilen[index] = z.replacingCharacters(in: r,
-                    with: marke.replacingOccurrences(of: "[x]", with: "[ ]").replacingOccurrences(of: "[X]", with: "[ ]"))
-            }
-            let neu = zeilen.joined(separator: "\n")
-            merke()
-            notizen[i].text = neu
-            Task { await ablage?.setzeNotizText(id, neu) }
-        }
+        guard let i = notizen.firstIndex(where: { $0.id == id }),
+              let neu = NotizInhalt.abgehakt(notizen[i].text, zeile: index) else { return }
+        merke()
+        notizen[i].text = neu
+        Task { await ablage?.setzeNotizText(id, neu) }
     }
     func setzeNotizGroesse(_ id: Int, _ groesse: Double) {
         guard let ablage else { return }
@@ -1391,12 +1392,14 @@ final class AppModell: ObservableObject {
     }
 
     func rueckgaengig() {
+        if aktivesKanban != nil { return kanban.rueckgaengig() }
         guard kannWiderrufen, let s = undoStack.popLast() else { return }
         redoStack.append(aktuell())
         wendeAn(s)
         aktualisiereUndoFlags()
     }
     func wiederherstellen() {
+        if aktivesKanban != nil { return kanban.wiederholen() }
         guard kannWiderrufen, let s = redoStack.popLast() else { return }
         undoStack.append(aktuell())
         wendeAn(s)
@@ -2144,6 +2147,7 @@ final class AppModell: ObservableObject {
 
     /// Zu einer Karte (auch auf einer anderen Leinwand): Leinwand wechseln, zentrieren, auswählen.
     func springeZu(karte id: Int, board: Int) {
+        verlasseKanban()
         if board == aktivBoard {
             zentriere(id)
         } else {
@@ -2494,6 +2498,7 @@ final class AppModell: ObservableObject {
     /// Ein Suchergebnis in den Mittelpunkt schieben und auswählen.
     func zentriere(_ id: Int) {
         guard let e = eintraege.first(where: { $0.id == id }) else { return }
+        verlasseKanban()   // „zeigen“ (Gesundheits-Check, Reparatur) gilt der Leinwand
         // In einem eingeklappten Ordner? → erst ausklappen.
         if let oid = e.ordnerID, let oi = ordnerListe.firstIndex(where: { $0.id == oid }),
            ordnerListe[oi].eingeklappt {

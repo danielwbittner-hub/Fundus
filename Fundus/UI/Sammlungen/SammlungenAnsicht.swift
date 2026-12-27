@@ -287,8 +287,8 @@ struct AktivitaetsAnsicht: View {
     }
 }
 
-/// Bricht seine Kinder wie Text in Zeilen um (für die Filter-Chips in der schmalen Seitenleiste).
-private struct FlussLayout: Layout {
+/// Bricht seine Kinder wie Text in Zeilen um (Filter-Chips der Seitenleiste, Labels im Kanban).
+struct FlussLayout: Layout {
     var abstand: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

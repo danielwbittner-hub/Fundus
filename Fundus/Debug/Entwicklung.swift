@@ -42,6 +42,7 @@ enum Entwicklung {
         "FundusSperrdatei", "FundusSperrAntwort", "FundusKonfliktkopie", "FundusVorab",   // EntwicklungSync.swift
         "FundusSpotlight",   // EntwicklungSpotlight.swift
         "FundusViele", "FundusWache", "FundusStress",   // EntwicklungLast.swift
+        "FundusKanban",   // EntwicklungKanban.swift
     ]
 
     // MARK: Vor dem Öffnen der Bibliothek
@@ -327,6 +328,7 @@ enum Entwicklung {
         await szenarioSemantik(app)
         await szenarioVorschlaege(app)
         await szenarioSpotlight(app)
+        if let w = d.string(forKey: "FundusKanban") { await szenarioKanban(app, w) }
         if let text = d.string(forKey: "FundusSuche") {
             app.oeffnePalette()
             app.paletteText = text
