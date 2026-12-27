@@ -33,6 +33,12 @@ actor Ablage {
 
     // MARK: Schema
 
+    /// Boards auf der Leinwand: Eine ältere Fassung kennt „kanban“ nicht und schreibt „sonstiges“ bzw. „defekt“. Beim Öffnen
+    /// zurücksetzen, damit auch die SQL-Filter (Sammlungen) den Pfad gelten lassen.
+    static func repariereBoardKarten(_ db: Datenbank) {
+        db.exec("UPDATE eintrag SET kategorie='kanban', zustand='ok' WHERE pfad LIKE 'fundus-board://%' AND (kategorie<>'kanban' OR zustand<>'ok');")
+    }
+
     /// Legt die Tabellen an und meldet, ob FTS5 verfügbar ist. Nebenläufigkeits-frei
     /// (statisch), damit der Init-Aufruf keine Akteur-Isolation verletzt.
     private static func schema(_ db: Datenbank) -> Bool {
@@ -162,6 +168,7 @@ actor Ablage {
         }
         // Beim Start einmalig verwaiste Volltext-Zeilen (ohne Eintrag) entfernen.
         db.exec("DELETE FROM volltext WHERE rowid NOT IN (SELECT id FROM eintrag);")
+        repariereBoardKarten(db)
         return hatFTS5
     }
 
@@ -174,10 +181,12 @@ actor Ablage {
         """, [.ganz(board)]) { z in
             Eintrag(
                 id: z.ganz(0), pfad: z.text(1), name: z.text(2), endung: z.text(3),
-                kategorie: Kategorie(rawValue: z.text(4)) ?? .sonstiges,
+                kategorie: .gespeichert(z.text(4), pfad: z.text(1)),
                 groesse: z.ganz(5), x: z.komma(6), y: z.komma(7),
                 breite: z.komma(8), hoehe: z.komma(9),
-                vorschau: z.textOpt(10), idmlQuelle: z.textOpt(11), zustand: z.text(12),
+                vorschau: z.textOpt(10), idmlQuelle: z.textOpt(11),
+                // Ein Board hat keine Datei, die fehlen könnte (eine ältere Fassung hätte es als „defekt“ gespeichert).
+                zustand: z.text(1).hasPrefix(Eintrag.kanbanPraefix) ? "ok" : z.text(12),
                 ordnerID: z.ganzOpt(13), kommentar: z.text(14),
                 tags: z.text(15), lesezeichen: z.textOpt(16),
                 farbe: z.ganz(17), farbhex: z.textOpt(18), symbol: z.text(19)
@@ -236,6 +245,22 @@ actor Ablage {
         return Eintrag(id: db.letzteID, pfad: url.path, name: url.lastPathComponent, endung: "",
                        kategorie: .ordnerExtern, groesse: 0, x: x, y: y,
                        breite: breite, hoehe: hoehe, vorschau: nil,
+                       idmlQuelle: nil, zustand: "ok", ordnerID: nil)
+    }
+
+    /// Ein Kanban-Board auf die Leinwand legen: Die Karte zeigt nur darauf (dasselbe Board darf mehrfach liegen).
+    func fuegeBoard(kennung: String, name: String, board: Int, rahmen r: CGRect) -> Eintrag? {
+        let pfad = Eintrag.kanbanPraefix + kennung
+        let ok = db.schreibe("""
+            INSERT INTO eintrag(board_id,pfad,name,endung,kategorie,groesse,erstellt,x,y,breite,hoehe)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        """, [
+            .ganz(board), .text(pfad), .text(name), .text(""), .text(Kategorie.kanban.rawValue), .ganz(0),
+            .komma(Date().timeIntervalSince1970), .komma(r.minX), .komma(r.minY), .komma(r.width), .komma(r.height)
+        ])
+        guard ok else { return nil }
+        return Eintrag(id: db.letzteID, pfad: pfad, name: name, endung: "", kategorie: .kanban, groesse: 0,
+                       x: r.minX, y: r.minY, breite: r.width, hoehe: r.height, vorschau: nil,
                        idmlQuelle: nil, zustand: "ok", ordnerID: nil)
     }
 
@@ -458,7 +483,7 @@ actor Ablage {
         """) { z in
             GlobalTreffer(id: z.ganz(0), boardID: z.ganz(1), boardName: z.text(2),
                           name: z.text(3), pfad: z.text(4),
-                          kategorie: Kategorie(rawValue: z.text(5)) ?? .sonstiges,
+                          kategorie: .gespeichert(z.text(5), pfad: z.text(4)),
                           tags: z.text(6))
         }
     }

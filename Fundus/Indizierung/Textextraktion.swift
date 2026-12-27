@@ -18,7 +18,7 @@ enum Textextraktion {
             return ocr ? bildOCR(url) : ""
         case .vektor:    return "" // AI/EPS: kein zuverlässiger Textzugriff
         case .sonstiges: return ""
-        case .ordnerExtern, .weblink: return "" // werden separat im AppModell indiziert
+        case .ordnerExtern, .weblink, .kanban: return "" // werden separat im AppModell indiziert
         }
     }
 

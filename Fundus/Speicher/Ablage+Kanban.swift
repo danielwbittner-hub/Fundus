@@ -32,10 +32,35 @@ extension Ablage {
         ])
     }
 
+    /// Eigener Aufruf neben `kanbanSchema`: Bibliotheken aus der ersten Board-Version haben diese Tabelle noch nicht.
+    @discardableResult
+    private func verweisSchema() -> Bool {
+        stelleSchemaSicher(tabelle: "kanban_verweis", [
+            """
+            CREATE TABLE IF NOT EXISTS kanban_verweis(id TEXT PRIMARY KEY,
+              board_id TEXT NOT NULL REFERENCES kanban_board(id) ON DELETE CASCADE,
+              karte_id TEXT REFERENCES kanban_karte(id) ON DELETE CASCADE,
+              pfad TEXT NOT NULL DEFAULT '', lesezeichen TEXT, ordner INTEGER NOT NULL DEFAULT 0, reihenfolge INTEGER NOT NULL DEFAULT 0)
+            """,
+        ])
+    }
+
+    private func hatTabelle(_ name: String) -> Bool {
+        !db.lies("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [.text(name)]) { $0.ganz(0) }.isEmpty
+    }
+
     /// Alle Boards samt Inhalt. Legt nichts an: Wer keine Boards nutzt, dessen Bibliothek bleibt, wie sie ist.
     func ladeKanban() -> [KanbanBoard] {
-        let da = db.lies("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kanban_karte_label'") { $0.ganz(0) }
-        guard !da.isEmpty else { return [] }
+        guard hatTabelle("kanban_karte_label") else { return [] }
+
+        var verweiseJeKarte: [String: [KanbanVerweis]] = [:], verweiseJeBoard: [String: [KanbanVerweis]] = [:]
+        if hatTabelle("kanban_verweis") {
+            for (board, karte, v) in db.lies("SELECT board_id,karte_id,id,pfad,lesezeichen,ordner FROM kanban_verweis ORDER BY reihenfolge", [], {
+                ($0.text(0), $0.textOpt(1), KanbanVerweis(id: $0.text(2), pfad: $0.text(3), lesezeichen: $0.textOpt(4), istOrdner: $0.ganz(5) != 0))
+            }) {
+                if let karte { verweiseJeKarte[karte, default: []].append(v) } else { verweiseJeBoard[board, default: []].append(v) }
+            }
+        }
 
         var labelsJeKarte: [String: Set<String>] = [:]
         for (karte, label) in db.lies("SELECT karte_id,label_id FROM kanban_karte_label", [], { ($0.text(0), $0.text(1)) }) {
@@ -48,6 +73,7 @@ extension Ablage {
         }) {
             var karte = k
             karte.labels = labelsJeKarte[k.id] ?? []
+            karte.verweise = verweiseJeKarte[k.id] ?? []
             karten[spalte, default: []].append(karte)
         }
         var spalten: [String: [KanbanSpalte]] = [:]
@@ -69,6 +95,7 @@ extension Ablage {
             var board = b
             board.spalten = spalten[b.id] ?? []
             board.labels = labels[b.id] ?? []
+            board.verweise = verweiseJeBoard[b.id] ?? []
             return board
         }
     }
@@ -77,10 +104,14 @@ extension Ablage {
     /// Verknüpfungen hängen (`ON DELETE CASCADE`).
     /// shortcut: schreibt auch bei kleinen Änderungen das ganze Board; erst bei tausenden Karten je Board spürbar.
     func speichereKanban(_ b: KanbanBoard) -> Bool {
-        guard kanbanSchema() else { return false }
+        guard kanbanSchema(), verweisSchema() else { return false }
         return db.inTransaktion {
             db.schreibe("INSERT INTO kanban_board(id,name,erstellt) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name",
                         [.text(b.id), .text(b.name), .komma(b.erstellt)])
+            // Board-Objekte auf den Leinwänden führen den Namen mit: sonst fände die Suche dort den alten.
+            let objekt: [Datenbank.Wert] = [.text(b.name), .text(Eintrag.kanbanPraefix + b.id), .text(b.name)]
+            db.schreibe("UPDATE volltext SET name=?1, inhalt=?1 WHERE rowid IN (SELECT id FROM eintrag WHERE pfad=?2 AND name<>?3)", objekt)
+            db.schreibe("UPDATE eintrag SET name=?1 WHERE pfad=?2 AND name<>?3", objekt)
             for (i, l) in b.labels.enumerated() {
                 db.schreibe("""
                     INSERT INTO kanban_label(id,board_id,name,farbe,reihenfolge) VALUES(?,?,?,?,?)
@@ -106,6 +137,19 @@ extension Ablage {
                     }
                 }
             }
+            // Verknüpfungen nach den Karten (Fremdschlüssel).
+            let karten = b.spalten.flatMap(\.karten)
+            let verweise = b.verweise.enumerated().map { (String?.none, $0.offset, $0.element) }
+                + karten.flatMap { k in k.verweise.enumerated().map { (String?.some(k.id), $0.offset, $0.element) } }
+            for (karte, i, v) in verweise {
+                db.schreibe("""
+                    INSERT INTO kanban_verweis(id,board_id,karte_id,pfad,lesezeichen,ordner,reihenfolge) VALUES(?,?,?,?,?,?,?)
+                    ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, karte_id=excluded.karte_id, pfad=excluded.pfad,
+                      lesezeichen=excluded.lesezeichen, ordner=excluded.ordner, reihenfolge=excluded.reihenfolge
+                """, [.text(v.id), .text(b.id), karte.map { .text($0) } ?? .leer, .text(v.pfad), v.lesezeichen.map { .text($0) } ?? .leer,
+                      .ganz(v.istOrdner ? 1 : 0), .ganz(i)])
+            }
+            raeume("kanban_verweis", "SELECT id FROM kanban_verweis WHERE board_id=?", board: b.id, behalte: Set(verweise.map(\.2.id)))
             // Was nicht mehr im Board steht, fällt weg – erst Karten, dann Spalten (die Kaskade nähme sonst verschobene Karten mit).
             raeume("kanban_karte", "SELECT k.id FROM kanban_karte k JOIN kanban_spalte s ON s.id=k.spalte_id WHERE s.board_id=?",
                    board: b.id, behalte: Set(b.spalten.flatMap { $0.karten.map(\.id) }))
@@ -120,8 +164,8 @@ extension Ablage {
         }
     }
 
-    func loescheKanban(_ id: String) {
-        guard kanbanSchema() else { return }
-        db.schreibe("DELETE FROM kanban_board WHERE id=?", [.text(id)])
+    func loescheKanban(_ id: String) -> Bool {
+        guard kanbanSchema() else { return false }
+        return db.schreibe("DELETE FROM kanban_board WHERE id=?", [.text(id)])
     }
 }

@@ -18,6 +18,18 @@ final class KanbanModell: ObservableObject {
     var melde: (String) -> Void = { _ in }
     /// Lage der Spalten („s…“) und Karten im Board, von der Ansicht gemeldet; nur die Ziehgeste (und ihr Selbsttest) liest sie.
     var rahmen: [String: CGRect] = [:]
+    /// Stand der Verknüpfungen (fehlt, Anzahl), Schlüssel = Kennung der Verknüpfung.
+    @Published var verweisStand: [String: KanbanVerweisStand] = [:]
+    /// Worüber gerade Dateien aus dem Finder schweben (Hervorhebung).
+    @Published var ablageZiel: KanbanAblage?
+    /// Höchstens eine Prüfung je Verknüpfung: Ein hängendes Netzlaufwerk soll nicht Thread um Thread belegen.
+    private var prueft: Set<String> = []
+    private var oeffnung = 0   // Ergebnisse aus einer inzwischen geschlossenen Bibliothek verwerfen
+    /// Eigene Schlange statt `Task`: Blockierendes Lesen darf weder Oberfläche noch Speichern aufhalten.
+    /// shortcut: hängen acht Prüfungen an toten Laufwerken, warten die übrigen; dann je Laufwerk eine eigene Schlange.
+    private static let schlange: OperationQueue = {
+        let q = OperationQueue(); q.maxConcurrentOperationCount = 8; q.qualityOfService = .utility; return q
+    }()
 
     private var ablage: Ablage?
     private var undoStapel: [KanbanBoard] = []
@@ -46,6 +58,8 @@ final class KanbanModell: ObservableObject {
         ablage = nil
         boards = []
         offen = []; fehlgeschlagen = []
+        verweisStand = [:]
+        prueft = []; oeffnung += 1
         betrete(nil)
     }
 
@@ -66,8 +80,10 @@ final class KanbanModell: ObservableObject {
                 if let b = boards.first(where: { $0.id == id }) {
                     if await ablage.speichereKanban(b) { fehlgeschlagen.remove(id) }
                     else { fehlgeschlagen.insert(id); melde("Das Board ließ sich nicht in der Bibliothek speichern.") }
+                } else if await ablage.loescheKanban(id) {
+                    fehlgeschlagen.remove(id)
                 } else {
-                    await ablage.loescheKanban(id)
+                    fehlgeschlagen.insert(id); melde("Das Board ließ sich nicht aus der Bibliothek löschen.")
                 }
             }
             schreiber = nil
@@ -81,7 +97,7 @@ final class KanbanModell: ObservableObject {
         guard id != aktiv else { return }
         aktiv = id
         undoStapel = []; redoStapel = []; textSchritt = nil
-        offeneKarte = nil; eingabe = nil; filterText = ""; filterLabel = nil
+        offeneKarte = nil; eingabe = nil; filterText = ""; filterLabel = nil; ablageZiel = nil
         aktualisiereFlags()
     }
 
@@ -125,6 +141,18 @@ final class KanbanModell: ObservableObject {
         speichere(neu.id)
     }
 
+    /// Ein bestimmtes Board ändern. Das gezeigte läuft über `aendere` (mit Widerrufen); ein anderes (auf der Leinwand) wird nur
+    /// geändert und gespeichert – um das Widerrufen kümmert sich dann der Aufrufer.
+    func aendere(board id: String, _ arbeit: (inout KanbanBoard) -> Void) {
+        if id == aktiv { return aendere(textSchritt: nil, arbeit) }
+        guard let i = boards.firstIndex(where: { $0.id == id }) else { return }
+        var neu = boards[i]
+        arbeit(&neu)
+        guard neu != boards[i] else { return }
+        boards[i] = neu
+        speichere(id)
+    }
+
     /// Neue Karte oben in der Spalte. Ein aktiver Filter würde sie sofort verstecken (man legte sie ein zweites Mal an): aufheben.
     func neueKarte(_ titel: String, in spalte: String) {
         filterText = ""; filterLabel = nil
@@ -155,6 +183,33 @@ final class KanbanModell: ObservableObject {
         if let k = offeneKarte, s.karte(k) == nil { offeneKarte = nil }
         aktualisiereFlags()
         speichere(s.id)
+    }
+
+    // MARK: Verknüpfungen
+
+    var siehtNach: Bool { !prueft.isEmpty }
+
+    /// Liest im Hintergrund, ob die Ziele da sind und was sie enthalten. Ändert nie ein Board (kein Widerrufen-Schritt).
+    func sehNach(_ verweise: [KanbanVerweis]) {
+        let jetzt = oeffnung
+        for v in verweise where prueft.insert(v.id).inserted {
+            Self.schlange.addOperation { [weak self] in
+                let stand = v.stand()
+                Task { @MainActor [weak self] in
+                    guard let self, jetzt == self.oeffnung else { return }
+                    self.prueft.remove(v.id)
+                    if self.verweisStand[v.id] != stand { self.verweisStand[v.id] = stand }
+                }
+            }
+        }
+    }
+
+    /// Wo das Ziel zuletzt gesehen wurde. `isDirectory` mitgeben: Sonst sähe `URL` selbst auf der Platte nach.
+    func ort(_ v: KanbanVerweis) -> URL { URL(fileURLWithPath: verweisStand[v.id]?.ort ?? v.pfad, isDirectory: v.istOrdner) }
+
+    func schwebt(ueber ziel: KanbanAblage) -> Binding<Bool> {
+        Binding(get: { self.ablageZiel == ziel },
+                set: { if $0 { self.ablageZiel = ziel } else if self.ablageZiel == ziel { self.ablageZiel = nil } })
     }
 
     private func aktualisiereFlags() {

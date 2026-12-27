@@ -5,7 +5,11 @@ import AppKit
 /// `leinwand` bleibt auf der Leinwand (nur die Reiter kommen dazu), `ziehen` hält eine Karte mitten im Zug fest. Die Demo-Bibliothek selbst bleibt ohne Boards.
 extension Entwicklung {
     static func szenarioKanban(_ app: AppModell, _ wert: String) async {
-        guard ["board", "karte", "leinwand", "ziehen"].contains(wert) else { return warne("-FundusKanban „\(wert)“: board|karte|leinwand|ziehen") }
+        // Je Strang eigene Werte: „ordner…“, „uebersicht…“, „platz…“ (siehe EntwicklungKanban<Strang>.swift).
+        let strang = ["ordner", "uebersicht", "platz"].first(where: wert.hasPrefix)
+        guard strang != nil || ["board", "karte", "leinwand", "ziehen"].contains(wert) else {
+            return warne("-FundusKanban „\(wert)“: board|karte|leinwand|ziehen|ordner…|uebersicht…|platz…")
+        }
         let tag = { (n: Int) in KanbanFaellig.tag(Date().addingTimeInterval(Double(n) * 86400)) }
         let id = app.kanban.neuesBoard(.kunde, name: "Herbst-Kampagne")
         app.kanban.betrete(id)
@@ -34,11 +38,17 @@ extension Entwicklung {
         }
         app.kanban.betrete(nil)
         app.kanban.neuesBoard(.einfach, name: "Büro")
-        if wert != "leinwand" { app.zeigeKanban(id) }
+        if wert != "leinwand", strang != "platz" { app.zeigeKanban(id) }
         if wert == "karte" { app.kanban.offeneKarte = offen }
         await app.kanban.fertigGespeichert()
         await pause(1)
         if wert == "ziehen" { await haengeKarteAnDenZeiger(app) }
+        switch strang {
+        case "ordner": await szenarioKanbanOrdner(app, wert)
+        case "uebersicht": await szenarioKanbanUebersicht(app, wert)
+        case "platz": await szenarioKanbanLeinwand(app, wert)
+        default: break
+        }
     }
 
     /// Maus drücken und ziehen, ohne loszulassen: die Karte „Plakat A3“ hängt über „Beim Kunden“.

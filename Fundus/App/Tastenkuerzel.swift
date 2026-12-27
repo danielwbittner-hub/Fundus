@@ -53,7 +53,7 @@ struct Kuerzel: Codable, Equatable {
 /// Alle per Tastatur ansteuerbaren Werkzeuge/Befehle.
 enum Werkzeugbefehl: String, CaseIterable, Identifiable {
     case schnellsuche
-    case textfeld, zettel, link, ordner, bereich, verbinden
+    case textfeld, zettel, link, ordner, bereich, board, verbinden
     case neueLeinwand
     case vergroessern, verkleinern, einpassen, zoomReset
     case widerrufen, wiederholen
@@ -68,6 +68,7 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
         case .schnellsuche: return "Schnell finden"
         case .gesundheit: return "Gesundheits-Check"
         case .textfeld: return "Textfeld"
+        case .board: return "Kanban-Board"
         case .zettel: return "Notizzettel"
         case .link: return "Website-Link"
         case .ordner: return "Mappe"
@@ -99,6 +100,7 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
         case .ordner: return "folder.badge.plus"
         case .bereich: return "rectangle.dashed"
         case .verbinden: return "point.topleft.down.to.point.bottomright.curvepath"
+        case .board: return Kategorie.kanban.symbol
         case .neueLeinwand: return "square.stack.3d.up"
         case .vergroessern: return "plus.magnifyingglass"
         case .verkleinern: return "minus.magnifyingglass"
@@ -117,7 +119,7 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
     var gruppe: String {
         switch self {
         case .schnellsuche: return "Finden"
-        case .textfeld, .zettel, .link, .ordner, .bereich, .verbinden: return "Objekte anlegen"
+        case .textfeld, .zettel, .link, .ordner, .bereich, .board, .verbinden: return "Objekte anlegen"
         case .neueLeinwand: return "Leinwände"
         case .vergroessern, .verkleinern, .einpassen, .zoomReset, .seitenleiste, .abschnittBereiche, .abschnittSammlungen, .abschnittAktivitaet,
              .praesentation, .praesentationAbBereich:
@@ -137,6 +139,7 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
         case .ordner: return Kuerzel(taste: "o", shift: true)
         case .bereich: return Kuerzel(taste: "b", shift: true)
         case .verbinden: return Kuerzel(taste: "u")
+        case .board: return Kuerzel(taste: "", command: false, aktiv: false)   // ohne Standard, frei belegbar
         case .neueLeinwand: return Kuerzel(taste: "n")
         case .vergroessern: return Kuerzel(taste: "+")
         case .verkleinern: return Kuerzel(taste: "-")

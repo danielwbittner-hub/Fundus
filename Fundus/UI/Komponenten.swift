@@ -345,6 +345,7 @@ extension Kategorie {
         case .sonstiges: return "Datei"
         case .ordnerExtern: return "Ordner"
         case .weblink: return "Link"
+        case .kanban: return "Board"
         }
     }
 }

@@ -9,7 +9,9 @@ struct WerkzeugDock: View {
 
     var body: some View {
         HStack(spacing: Chrome.dockAbstand) {
-            ForEach(Chrome.dockObjekte) { b in knopf(b) }
+            ForEach(Chrome.dockObjekte) { b in
+                if b == .board { BoardKnopf() } else { knopf(b) }
+            }
             trenner
             knopf(.verbinden)
             trenner
@@ -46,11 +48,83 @@ struct WerkzeugDock: View {
         case .link: app.starteLinkEingabe()
         case .ordner: app.neuerOrdner()
         case .bereich: app.neuerRahmen()
+        case .board: app.zeigeBoardWahl = true
         case .verbinden: app.verbindungModusUmschalten()
         case .widerrufen: app.rueckgaengig()
         case .wiederholen: app.wiederherstellen()
         default: break
         }
+    }
+}
+
+/// „Board“: legt ein Kanban-Board auf die Leinwand. Die Wahl öffnet sich auch vom Menü „Objekt“ bzw. per Kürzel (`zeigeBoardWahl`).
+private struct BoardKnopf: View {
+    @EnvironmentObject var app: AppModell
+    @EnvironmentObject var kuerzel: Tastenkuerzel
+    @State private var hover = false
+
+    var body: some View {
+        let k = kuerzel.kuerzel(.board)
+        let form = RoundedRectangle(cornerRadius: Design.radius.control, style: .continuous)
+        return Button { app.zeigeBoardWahl.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: Werkzeugbefehl.board.symbol).font(.system(size: 14, weight: .medium))
+                Text("Board").font(Design.schrift.text.weight(.medium))
+            }
+            .foregroundStyle(app.zeigeBoardWahl ? Design.akzent : (hover ? Design.text.primaer : Design.text.sekundaer))
+            .frame(width: Chrome.dockBoardBreite, height: Chrome.dockKnopf.kante)
+            .background(form.fill(app.zeigeBoardWahl ? Design.akzentTint : (hover ? Design.hoverFlaeche : Color.clear)))
+            .contentShape(form)
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .hoverAnimation(value: hover)
+        .help("Kanban-Board auf die Leinwand legen" + (k.belegt ? "  (\(k.anzeige))" : ""))
+        .accessibilityLabel("Kanban-Board auf die Leinwand legen")
+        // Das Dock weicht (Board-Ansicht): Die Wahl darf nicht unsichtbar „offen“ bleiben und die Tastatur sperren.
+        .onDisappear { app.zeigeBoardWahl = false }
+        .popover(isPresented: $app.zeigeBoardWahl, arrowEdge: .top) { BoardWahl(kanban: app.kanban) }
+    }
+}
+
+private struct BoardWahl: View {
+    @EnvironmentObject var app: AppModell
+    @ObservedObject var kanban: KanbanModell
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if kanban.boards.count > 10 { ScrollView { boardZeilen }.frame(height: 320) } else { boardZeilen }
+            if !kanban.boards.isEmpty { Trenner().padding(.vertical, 4) }
+            zeile("Neues Board", "plus", "") { lege(kanban.neuesBoard(.einfach)) }
+        }
+        .padding(8)
+        .frame(width: 240)
+    }
+
+    private var boardZeilen: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(kanban.boards) { b in zeile(b.name, Kategorie.kanban.symbol, "\(b.offeneKarten) offen") { lege(b.id) } }
+        }
+    }
+
+    private func lege(_ id: String) {
+        app.zeigeBoardWahl = false
+        app.legeBoardAufLeinwand(id)
+    }
+
+    private func zeile(_ name: String, _ symbol: String, _ zusatz: String, _ aktion: @escaping () -> Void) -> some View {
+        Button(action: aktion) {
+            HStack(spacing: Design.abstand.s) {
+                Image(systemName: symbol).foregroundStyle(Design.text.sekundaer).frame(width: 18)
+                Text(name).foregroundStyle(Design.text.primaer).lineLimit(1)
+                Spacer(minLength: Design.abstand.s)
+                Text(zusatz).font(Design.schrift.mikro).foregroundStyle(Design.text.sekundaer)
+            }
+            .font(Design.schrift.text)
+            .padding(.horizontal, 6).frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

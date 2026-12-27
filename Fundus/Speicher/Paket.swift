@@ -20,6 +20,7 @@ enum Paket {
         var dateiZeilen: [String] = []
         var linkZeilen: [String] = []
         var json: [[String: Any]] = []
+        let eintraege = eintraege.filter { !$0.istKanban }   // Board-Objekte haben keine Datei
 
         for e in eintraege {
             var relativ: String? = nil

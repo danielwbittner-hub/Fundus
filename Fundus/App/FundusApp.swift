@@ -118,6 +118,7 @@ struct FundusApp: App {
                     Button("Website-Link…") { app.starteLinkEingabe() }.kuerzel(kuerzel.kuerzel(.link))
                     Button("Mappe") { app.neuerOrdner() }.kuerzel(kuerzel.kuerzel(.ordner))
                     Button("Bereich") { app.neuerRahmen() }.kuerzel(kuerzel.kuerzel(.bereich))
+                    Button("Kanban-Board…") { app.zeigeBoardWahl = app.bereit }.kuerzel(kuerzel.kuerzel(.board))
                     Divider()
                     Button(app.verbindenModus ? "Verbinden beenden" : "Verbinden") { app.verbindungModusUmschalten() }
                         .kuerzel(kuerzel.kuerzel(.verbinden))
@@ -137,9 +138,12 @@ struct FundusApp: App {
                     .kuerzel(kuerzel.kuerzel(.praesentationAbBereich)).disabled(app.praesentiert || app.kanbanAktiv || app.aktiverRahmen == nil)
                 Button("Präsentation beenden") { app.beendePraesentation() }.disabled(!app.praesentiert)   // Esc und ⌘W beenden im Tastenmonitor
                 Divider()
+                Button(seitenleisteOffen ? "Seitenleiste ausblenden" : "Seitenleiste einblenden") {
+                    seitenleisteOffen.toggle()
+                    app.objectWillChange.send()   // die Board-Ansicht liest die Breite, beobachtet den Schlüssel aber nicht
+                }
+                .kuerzel(kuerzel.kuerzel(.seitenleiste)).disabled(app.praesentiert)
                 Group {
-                    Button(seitenleisteOffen ? "Seitenleiste ausblenden" : "Seitenleiste einblenden") { seitenleisteOffen.toggle() }
-                        .kuerzel(kuerzel.kuerzel(.seitenleiste))
                     ForEach(SeitenleistenAbschnitt.allCases) { a in
                         Button(a.titel) { zeigeAbschnitt(a) }.kuerzel(kuerzel.kuerzel(Werkzeugbefehl.abschnitt(a)))
                     }
@@ -227,6 +231,7 @@ struct HauptAnsicht: View {
             || app.zeigeReparatur || app.linkSheet || app.zeigeHaftung || app.zeigeHTMLPanel
             || app.sammlungEditor != nil || app.sammlungLoeschKandidat != nil || app.alleVorschlaegeFrage != nil
             || app.zeigeSyncDetails || app.sperrFrage != nil || app.leinwandLoeschKandidat != nil || app.kanbanLoeschKandidat != nil
+            || app.zeigeBoardWahl
     }
 
     private var loeschBinding: Binding<Bool> {
@@ -429,8 +434,12 @@ struct HauptAnsicht: View {
             switch kandidat {
             case .ordner:
                 Text("Die Mappe „\(app.kandidatName)“ wird aufgelöst – die Karten bleiben erhalten.")
-            case .karte:
-                Text("„\(app.kandidatName)“ wird von der Pinnwand entfernt. Die Originaldatei bleibt erhalten. Mit ⌘Z holst du die Karte zurück; in älteren Sicherungen steht sie weiter.")
+            case .karte(let id):
+                if app.eintraege.first(where: { $0.id == id })?.istKanban == true {
+                    Text("„\(app.kandidatName)“ wird von der Pinnwand entfernt. Das Board selbst und seine Karten bleiben erhalten. Mit ⌘Z holst du es zurück.")
+                } else {
+                    Text("„\(app.kandidatName)“ wird von der Pinnwand entfernt. Die Originaldatei bleibt erhalten. Mit ⌘Z holst du die Karte zurück; in älteren Sicherungen steht sie weiter.")
+                }
             case .notiz:
                 Text("Das Textfeld wird gelöscht.")
             }
@@ -527,7 +536,8 @@ struct HauptAnsicht: View {
         VStack(spacing: 0) {
             Kopfleiste().padding(.top, Chrome.kopfOben)
             HStack(alignment: .top, spacing: Chrome.abstand) {
-                if !app.kanbanAktiv, SeitenleistenAbschnitt.vorhanden(in: app) { Seitenleiste(sam: app.sam) }
+                if app.kanbanAktiv { KanbanSeitenleiste(kanban: app.kanban) }
+                else if SeitenleistenAbschnitt.vorhanden(in: app) { Seitenleiste(sam: app.sam) }
                 kontextZeile
             }
             .frame(maxHeight: .infinity, alignment: .top)

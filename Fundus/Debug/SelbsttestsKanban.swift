@@ -13,6 +13,11 @@ extension Selbsttests {
         let labels = Set(b.labels.map(\.id)), erste = b.spalten[0].karten[0].id, zweite = b.spalten[0].karten[1].id
         b.aendere(karte: erste) { $0.notiz = "Zeile\n- [x] fertig\n- [ ] offen"; $0.faellig = "2027-03-05"; $0.labels = labels }
         b.aendere(karte: zweite) { $0.archiviert = true }
+        // Verknüpfungen: am Board, an der ersten Karte und an D (die unten verschoben wird).
+        b.verweise = [KanbanVerweis(pfad: "/tmp/Projekt ü", lesezeichen: "QUJD", istOrdner: true)]
+        b.aendere(karte: erste) { $0.verweise = [KanbanVerweis(pfad: "/tmp/a.pdf", istOrdner: false),
+                                                 KanbanVerweis(pfad: "/tmp/Motive", istOrdner: true)] }
+        b.aendere(karte: b.spalten[1].karten[0].id) { $0.verweise = [KanbanVerweis(pfad: "/tmp/d.jpg", istOrdner: false)] }
         return b
     }
 
@@ -142,6 +147,9 @@ extension Selbsttests {
     static func gruppeKanban() {
         gruppeKanbanApp()
         gruppeKanbanZiehen()
+        gruppeKanbanOrdner()
+        gruppeKanbanUebersicht()
+        gruppeKanbanLeinwand()
         registriereBeideModi("Kanban/Speicher: Laden legt nichts an; Board kommt genau so zurück, auch nach Verschieben, Spalte löschen und Board löschen") {
             await basisTestordner("kanban-speicher") { ordner in
                 let url = ordner.appendingPathComponent("Fundus.db")
@@ -163,9 +171,23 @@ extension Selbsttests {
                 if await !a.speichereKanban(b) { return "zweites Speichern gescheitert" }
                 if await a.ladeKanban() != [b] { f.append("nach dem Umbau weicht das Laden ab") }
                 if n("SELECT COUNT(*) FROM kanban_karte") != 4 { f.append("Karten in der Datei: \(n("SELECT COUNT(*) FROM kanban_karte")) statt 4") }
+                if n("SELECT COUNT(*) FROM kanban_verweis") != 4 { f.append("Verknüpfungen in der Datei: \(n("SELECT COUNT(*) FROM kanban_verweis")) statt 4") }
 
-                await a.loescheKanban(b.id)
-                for t in ["kanban_board", "kanban_spalte", "kanban_karte", "kanban_label", "kanban_karte_label"] where n("SELECT COUNT(*) FROM \(t)") != 0 {
+                // Bibliothek aus der ersten Board-Version (ohne die Verknüpfungs-Tabelle): lädt, und das nächste Speichern legt sie an.
+                zweit.exec("DROP TABLE kanban_verweis;")
+                guard let alt = try? testAblage(url) else { return "erneutes Öffnen" }
+                let ohne = await alt.ladeKanban()
+                if ohne.first?.spalten.count != b.spalten.count || ohne.first?.verweise != [] { f.append("alte Bibliothek lädt nicht") }
+                if await !alt.speichereKanban(b) { f.append("Speichern in alter Bibliothek gescheitert") }
+                if await alt.ladeKanban() != [b] { f.append("Verknüpfungen nach dem Nachrüsten unvollständig") }
+
+                // Verknüpfte Karte löschen: ihre Verknüpfungen gehen mit, die des Boards bleiben.
+                b.entferne(karte: b.spalten[0].karten[0].id)
+                if await !a.speichereKanban(b) { f.append("Speichern nach Kartenlöschen") }
+                if await a.ladeKanban() != [b] { f.append("Laden nach Kartenlöschen weicht ab") }
+
+                _ = await a.loescheKanban(b.id)
+                for t in ["kanban_board", "kanban_spalte", "kanban_karte", "kanban_label", "kanban_karte_label", "kanban_verweis"] where n("SELECT COUNT(*) FROM \(t)") != 0 {
                     f.append("\(t) nach dem Löschen nicht leer")
                 }
                 if zweit.lies("PRAGMA integrity_check", [], { $0.text(0) }) != ["ok"] { f.append("integrity_check") }
@@ -173,9 +195,31 @@ extension Selbsttests {
             }
         }
 
+        registriere("Kanban/Löschen bei gesperrter Datenbank: Meldung, zweiter Versuch holt es nach") {
+            let k = kontext.app.kanban
+            let id = k.neuesBoard(.einfach, name: "Sperrprobe")
+            await k.fertigGespeichert()
+            guard let zweite = try? Datenbank(pfad: kontext.ort.appendingPathComponent("Fundus.db").path), zweite.exec("BEGIN IMMEDIATE;")
+            else { return "Sperre nicht gesetzt" }
+            var meldungen = 0
+            let alt = k.melde
+            k.melde = { _ in meldungen += 1 }
+            k.loesche(board: id)
+            await k.fertigGespeichert()
+            zweite.exec("ROLLBACK;"); zweite.schliesse()
+            await k.fertigGespeichert()   // der zweite Versuch
+            k.melde = alt
+            let zeilen = kontext.db.lies("SELECT COUNT(*) FROM kanban_board WHERE id=?", [.text(id)]) { $0.ganz(0) }.first ?? -1
+            return meldungen == 1 && zeilen == 0 ? nil : "Meldungen \(meldungen), Zeilen \(zeilen)"
+        }
         registriere("Kanban/Modell: Verschieben „vor Karte“ (auch mit archivierten dazwischen), Sortieren, Zähler, Fälligkeit, Checkliste") {
             var b = probeBoard()
             var f: [String] = []
+            // Ziel eines Zugs: nie in einer weggerollten Spalte (außerhalb des sichtbaren Ausschnitts).
+            let rahmen = ["s" + b.spalten[0].id: CGRect(x: 0, y: 0, width: 100, height: 400),
+                          "sicht": CGRect(x: 50, y: 0, width: 200, height: 400)]
+            if b.zugZiel(CGPoint(x: 70, y: 10), ohne: nil, rahmen: rahmen)?.spalte != b.spalten[0].id { f.append("Zugziel im Ausschnitt fehlt") }
+            if b.zugZiel(CGPoint(x: 20, y: 10), ohne: nil, rahmen: rahmen) != nil { f.append("Zugziel in weggerollter Spalte") }
             let offen = b.spalten[0].id
             let titel = { (b: KanbanBoard) in b.spalten[0].karten.map(\.titel).joined() }
             if titel(b) != "ABC" { f.append("„+ Karte“ legt nicht oben ab: \(titel(b))") }

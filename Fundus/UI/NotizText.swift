@@ -110,9 +110,18 @@ struct RichNotizEditor: NSViewRepresentable {
     var farbe: NSColor
     var fokusBeiStart: Bool = true
     var onEnde: () -> Void = {}
+    /// Gesetzt: hineingezogene Dateien gehen hierhin statt als Pfad in den Text.
+    var dateien: (([URL]) -> Void)?
+    var dateiSchwebt: (Bool) -> Void = { _ in }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let tv = NSTextView()
+        let tv = NotizTextView()
+        tv.dateien = dateien; tv.schwebt = dateiSchwebt
+        if dateien != nil {   // langer Text in fester Höhe: mitwachsen und rollen
+            tv.setAccessibilityLabel("Notiz")
+            tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            tv.autoresizingMask = [.width]
+        }
         tv.delegate = context.coordinator
         tv.isRichText = false
         tv.allowsUndo = true
@@ -145,8 +154,14 @@ struct RichNotizEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
-        guard let tv = nsView.documentView as? NSTextView else { return }
-        if tv.string != text { tv.string = text }
+        guard let tv = nsView.documentView as? NotizTextView else { return }
+        context.coordinator.parent = self
+        tv.dateien = dateien; tv.schwebt = dateiSchwebt
+        if tv.string != text {
+            tv.string = text
+            // Von außen ersetzt (Checkliste, Widerrufen des Boards): Die alten Schritte zeigen auf Stellen, die es nicht mehr gibt.
+            if dateien != nil { context.coordinator.widerrufen.removeAllActions() }
+        }
         if tv.font?.pointSize != groesse { tv.font = .systemFont(ofSize: groesse) }
         tv.textColor = farbe
         tv.insertionPointColor = farbe
@@ -164,7 +179,10 @@ struct RichNotizEditor: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: RichNotizEditor
         weak var textView: NSTextView?
+        /// Karten-Notiz (mit `dateien`): eigener Stapel je Feld statt des gemeinsamen Stapels des Fensters.
+        let widerrufen = UndoManager()
         init(_ p: RichNotizEditor) { parent = p }
+        func undoManager(for view: NSTextView) -> UndoManager? { parent.dateien == nil ? view.window?.undoManager : widerrufen }
 
         func textDidChange(_ note: Notification) {
             guard let tv = note.object as? NSTextView else { return }
@@ -215,5 +233,28 @@ struct RichNotizEditor: NSViewRepresentable {
                 tv.didChangeText()
             }
         }
+    }
+}
+
+/// AppKit fügt beim Ablegen einer Datei ihren Pfad in den Text ein. Ist `dateien` gesetzt, nimmt das Feld sie stattdessen selbst.
+final class NotizTextView: NSTextView {
+    var dateien: (([URL]) -> Void)?
+    var schwebt: (Bool) -> Void = { _ in }
+
+    private func urls(_ zug: NSDraggingInfo) -> [URL] {
+        guard dateien != nil else { return [] }
+        return zug.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+    override func draggingEntered(_ zug: NSDraggingInfo) -> NSDragOperation {
+        if urls(zug).isEmpty { return super.draggingEntered(zug) }
+        schwebt(true); return .link
+    }
+    override func draggingUpdated(_ zug: NSDraggingInfo) -> NSDragOperation { urls(zug).isEmpty ? super.draggingUpdated(zug) : .link }
+    override func draggingExited(_ zug: NSDraggingInfo?) { schwebt(false); super.draggingExited(zug) }
+    override func prepareForDragOperation(_ zug: NSDraggingInfo) -> Bool { urls(zug).isEmpty ? super.prepareForDragOperation(zug) : true }
+    override func performDragOperation(_ zug: NSDraggingInfo) -> Bool {
+        let gezogen = urls(zug)
+        if gezogen.isEmpty { return super.performDragOperation(zug) }
+        schwebt(false); dateien?(gezogen); return true
     }
 }

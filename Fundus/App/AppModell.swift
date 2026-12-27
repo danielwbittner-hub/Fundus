@@ -92,8 +92,14 @@ final class AppModell: ObservableObject {
     @Published var linkEntwurfKommentar = ""
     @Published var linkBearbeiteID: Int? = nil        // nil = neuer Link, sonst bestehender
 
-    private var undoStack: [Schnappschuss] = []
-    private var redoStack: [Schnappschuss] = []
+    /// Ein Widerrufen-Schritt der Leinwand: der Stand davor – oder ein Kartenzug in einem Board, das auf ihr liegt. Vom Zug wird nur
+    /// „Karte, von, nach“ gemerkt: Ein Board-Schnappschuss nähme spätere Änderungen aus der Board-Ansicht mit zurück.
+    private enum Schritt: Equatable {
+        case leinwand(Schnappschuss)
+        case kartenzug(board: String, karte: String, von: KanbanZiel, nach: KanbanZiel)
+    }
+    private var undoStack: [Schritt] = []
+    private var redoStack: [Schritt] = []
     private var sammelt = false                       // unterdrückt verschachtelte Schnappschüsse
     /// Die Leinwand, deren Inhalt `eintraege` & Co. gerade zeigen. Zwischen `wechsleBoard` und dem Ende des Ladens ist `aktivBoard` schon die
     /// neue, der Stapel aber noch der alte: Ein Widerrufen würde dann den Inhalt der alten Leinwand in die neue schreiben.
@@ -1008,6 +1014,11 @@ final class AppModell: ObservableObject {
             }
             return
         }
+        // Board auf der Leinwand: keine Datei, keine Vorschau – nur der Name (Suche); ohne `indiziert = 1` hinge die Warteschlange.
+        if e.istKanban {
+            Task.detached(priority: .utility) { await ablage.setzeInhalt(e.id, name: e.name, inhalt: tagText + e.name + "\n" + e.kommentar) }
+            return
+        }
         // Externer Ordner: Dateinamen rekursiv indexieren (Suche findet ihn über den Inhalt).
         if e.kategorie == .ordnerExtern {
             Task.detached(priority: .utility) {
@@ -1269,7 +1280,7 @@ final class AppModell: ObservableObject {
     }
     func beendeNotizText() {
         defer { notizTextSchritt = nil }
-        guard notizTextSchritt != nil, undoStack.last == aktuell() else { return }   // im Editor alles zurückgenommen: kein leerer Schritt
+        guard notizTextSchritt != nil, undoStack.last == .leinwand(aktuell()) else { return }   // im Editor alles zurückgenommen: kein leerer Schritt
         undoStack.removeLast()
         aktualisiereUndoFlags()
     }
@@ -1381,12 +1392,38 @@ final class AppModell: ObservableObject {
     func merke() {
         notizTextSchritt = nil   // jede andere Änderung beendet die laufende Text-Bearbeitung als Schritt
         guard !sammelt, bereit else { return }
-        let s = aktuell()
+        let s = Schritt.leinwand(aktuell())
         if undoStack.last == s { return }
+        haengeAn(s)
+    }
+
+    private func haengeAn(_ s: Schritt) {
         undoStack.append(s)
         if undoStack.count > 80 { undoStack.removeFirst() }
         redoStack.removeAll()
         aktualisiereUndoFlags()
+    }
+
+    /// Eine Karte in einem Board auf der Leinwand verschieben (ein eigener Widerrufen-Schritt; ohne Änderung keiner).
+    func verschiebeBoardKarte(board id: String, karte: String, nach ziel: KanbanZiel) {
+        guard kannWiderrufen, let b = kanban.boards.first(where: { $0.id == id }), let o = b.ort(karte) else { return }
+        let spalte = b.spalten[o.spalte]
+        let von = KanbanZiel(spalte: spalte.id, vor: o.karte + 1 < spalte.karten.count ? spalte.karten[o.karte + 1].id : nil)
+        var neu = b
+        neu.verschiebe(karte: karte, nach: ziel.spalte, vor: ziel.vor)
+        guard neu != b else { return }
+        kanban.aendere(board: id) { $0 = neu }
+        notizTextSchritt = nil
+        haengeAn(.kartenzug(board: id, karte: karte, von: von, nach: ziel))
+    }
+
+    /// false = Board, Karte oder Spalte gibt es nicht mehr, oder die Karte liegt nicht mehr in `aus` (seither weiterbewegt).
+    private func zieheKarte(_ karte: String, board id: String, aus: String, nach ziel: KanbanZiel) -> Bool {
+        guard let b = kanban.boards.first(where: { $0.id == id }),
+              b.spalten.first(where: { $0.id == aus })?.karten.contains(where: { $0.id == karte }) == true,
+              b.spalten.contains(where: { $0.id == ziel.spalte }) else { return false }
+        kanban.aendere(board: id) { $0.verschiebe(karte: karte, nach: ziel.spalte, vor: ziel.vor) }
+        return true
     }
 
     /// Beginn eines Drags/Resizes – ein Schnappschuss pro Geste.
@@ -1402,16 +1439,36 @@ final class AppModell: ObservableObject {
 
     func rueckgaengig() {
         if aktivesKanban != nil { return kanban.rueckgaengig() }
-        guard kannWiderrufen, let s = undoStack.popLast() else { return }
-        redoStack.append(aktuell())
-        wendeAn(s)
+        guard kannWiderrufen else { return }
+        suche: while let schritt = undoStack.popLast() {
+            switch schritt {
+            case .leinwand(let s):
+                redoStack.append(.leinwand(aktuell()))
+                wendeAn(s)
+                break suche
+            case .kartenzug(let board, let karte, let von, let nach):
+                guard zieheKarte(karte, board: board, aus: nach.spalte, nach: von) else { continue }   // überholt: der Schritt davor
+                redoStack.append(schritt)
+                break suche
+            }
+        }
         aktualisiereUndoFlags()
     }
     func wiederherstellen() {
         if aktivesKanban != nil { return kanban.wiederholen() }
-        guard kannWiderrufen, let s = redoStack.popLast() else { return }
-        undoStack.append(aktuell())
-        wendeAn(s)
+        guard kannWiderrufen else { return }
+        suche: while let schritt = redoStack.popLast() {
+            switch schritt {
+            case .leinwand(let s):
+                undoStack.append(.leinwand(aktuell()))
+                wendeAn(s)
+                break suche
+            case .kartenzug(let board, let karte, let von, let nach):
+                guard zieheKarte(karte, board: board, aus: von.spalte, nach: nach) else { continue }
+                undoStack.append(schritt)
+                break suche
+            }
+        }
         aktualisiereUndoFlags()
     }
 
@@ -1919,6 +1976,8 @@ final class AppModell: ObservableObject {
     // MARK: Öffnen & Finder
 
     func oeffne(_ e: Eintrag) {
+        // Board auf der Leinwand: kein Dateizugriff (der Pfad ist keiner). Gibt es das Board nicht mehr, passiert nichts.
+        if let board = e.kanbanID { return zeigeKanban(board) }
         // Weblink → im Standardbrowser öffnen (vom Nutzer selbst hinterlegte Adresse).
         if e.kategorie == .weblink {
             if let w = e.webURL { NSWorkspace.shared.open(w) }
@@ -1939,11 +1998,12 @@ final class AppModell: ObservableObject {
     }
 
     func zeigeImFinder(_ e: Eintrag) {
+        guard !e.istKanban else { return }
         guard FileManager.default.fileExists(atPath: e.pfad) else { markiereDefekt(e.id); return }
         NSWorkspace.shared.activateFileViewerSelecting([e.url])
     }
 
-    func oeffneMit(_ e: Eintrag) { NSWorkspace.shared.activateFileViewerSelecting([e.url]) }
+    func oeffneMit(_ e: Eintrag) { if !e.istKanban { NSWorkspace.shared.activateFileViewerSelecting([e.url]) } }
 
     private func markiereDefekt(_ id: Int) {
         if let idx = eintraege.firstIndex(where: { $0.id == id }) { eintraege[idx].zustand = "defekt" }
@@ -1955,7 +2015,7 @@ final class AppModell: ObservableObject {
     /// mehr den Canvas-Wechsel.
     private func pruefeVerknuepfungen() {
         let zuPruefen: [(id: Int, pfad: String, zustand: String, lz: String?)] = eintraege.compactMap {
-            $0.kategorie == .weblink ? nil : (id: $0.id, pfad: $0.pfad, zustand: $0.zustand, lz: $0.lesezeichen)
+            $0.istWeblink || $0.istKanban ? nil : (id: $0.id, pfad: $0.pfad, zustand: $0.zustand, lz: $0.lesezeichen)
         }
         guard !zuPruefen.isEmpty else { Task { await sam.ladeVersionen() }; return }   // auch ohne Dateikarten: Versions-Badges der vorigen Leinwand nicht stehen lassen
         Task.detached(priority: .utility) {
@@ -2366,6 +2426,8 @@ final class AppModell: ObservableObject {
 
     // HTML-Paket („Nur-Lesen-Betrachter“): Panel, laufender Export und Ergebnis. Logik: `AppModell+HTMLExport.swift`, Oberfläche: `HTMLExportPanel.swift`.
     @Published var zeigeHTMLPanel = false
+    /// Board-Wahl am Dock („Board“, Menü „Objekt“).
+    @Published var zeigeBoardWahl = false
     /// Stand für den Toast über dem Dock: nil = kein Export unterwegs oder angezeigt.
     @Published var htmlExportStatus: HTMLExportStatus?
     var htmlExportAufgabe: Task<Void, Never>?
@@ -2433,7 +2495,7 @@ final class AppModell: ObservableObject {
         } else {
             liste = eintraege
         }
-        guard !liste.isEmpty else {
+        guard liste.contains(where: { !$0.istKanban }) else {
             exportMeldung = nurAuswahl ? "Keine Karten ausgewählt." : "Die Leinwand ist leer."
             return
         }

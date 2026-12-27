@@ -14,7 +14,7 @@ extension Ablage {
         }
         let karten = db.lies("""
             SELECT e.id, e.board_id, b.name, e.name, e.tags, e.kommentar, e.vorschau
-            FROM eintrag e JOIN board b ON b.id = e.board_id ORDER BY e.id
+            FROM eintrag e JOIN board b ON b.id = e.board_id WHERE e.pfad NOT LIKE 'fundus-board://%' ORDER BY e.id
         """) { z in karteZeile(z) }
         return leinwaende + karten
     }
@@ -25,7 +25,7 @@ extension Ablage {
         let platz = Array(repeating: "?", count: ids.count).joined(separator: ",")
         return db.lies("""
             SELECT e.id, e.board_id, b.name, e.name, e.tags, e.kommentar, e.vorschau
-            FROM eintrag e JOIN board b ON b.id = e.board_id WHERE e.id IN (\(platz)) ORDER BY e.id
+            FROM eintrag e JOIN board b ON b.id = e.board_id WHERE e.id IN (\(platz)) AND e.pfad NOT LIKE 'fundus-board://%' ORDER BY e.id
         """, ids.map { .ganz($0) }) { z in Ablage.karteZeile(z) }
     }
 

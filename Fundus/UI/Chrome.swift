@@ -31,11 +31,13 @@ enum Chrome {
     static var dockHoehe: CGFloat { dockKnopf.kante + 2 * dockPadding }
     /// Objekt-Werkzeuge im Dock, danach (nach einem Trenner) Verbinden, dann (nach einem Trenner) Widerrufen/Wiederholen.
     /// Tooltip, Symbol und Kürzel kommen aus `Werkzeugbefehl`/`Tastenkuerzel`.
-    static let dockObjekte: [Werkzeugbefehl] = [.textfeld, .zettel, .link, .ordner, .bereich]
+    static let dockObjekte: [Werkzeugbefehl] = [.textfeld, .zettel, .link, .ordner, .bereich, .board]
+    /// „Board“ trägt als einziger Knopf auch seinen Namen.
+    static let dockBoardBreite: CGFloat = 80
     static let dockBefehle: [Werkzeugbefehl] = dockObjekte + [.verbinden, .widerrufen, .wiederholen]
     static var dockBreite: CGFloat {
         let n = CGFloat(dockBefehle.count)
-        return n * dockKnopf.kante + (n + 1) * dockAbstand + 2 * dockTrenner + 2 * dockPadding
+        return n * dockKnopf.kante + (dockBoardBreite - dockKnopf.kante) + (n + 1) * dockAbstand + 2 * dockTrenner + 2 * dockPadding
     }
 
     // MARK: Toast und Hinweis über dem Dock

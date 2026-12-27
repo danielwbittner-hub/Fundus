@@ -47,6 +47,7 @@ struct ExportLeinwand: View {
         .frame(width: rect.width, height: rect.height, alignment: .topLeading)
         .clipped()
         .environment(\.colorScheme, schema)
+        .environment(\.leinwandStatisch, true)
     }
 
     /// Eine Schicht in Leinwand-Koordinaten, so verschoben, dass der Ausschnitt oben links beginnt.

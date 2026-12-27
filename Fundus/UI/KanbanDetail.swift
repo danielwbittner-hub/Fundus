@@ -6,6 +6,7 @@ struct KanbanDetail: View {
     @ObservedObject var kanban: KanbanModell
     let board: KanbanBoard
     let karte: KanbanKarte
+    @EnvironmentObject private var app: AppModell
     @State private var neuerPunkt = ""
     @State private var labelName = ""
     @State private var labelFarbe = 0
@@ -31,14 +32,17 @@ struct KanbanDetail: View {
                 labels
                 checkliste
                 gruppe("Notiz") {
-                    TextEditor(text: text("notiz", \.notiz))
-                        .font(Design.schrift.text).scrollContentBackground(.hidden)
-                        .focused($feld, equals: .notiz)
+                    RichNotizEditor(text: text("notiz", \.notiz), befehl: .constant(nil), groesse: 13, farbe: .labelColor,
+                                    fokusBeiStart: false, onEnde: { kanban.beendeTextSchritt() },
+                                    dateien: { urls in Task { await app.kanbanVerknuepfe(urls, board: board.id, an: .karte(karte.id)) } },
+                                    dateiSchwebt: { kanban.schwebt(ueber: .karte(karte.id)).wrappedValue = $0 })
+                        .id(karte.id)   // je Karte ein eigenes Feld (mit eigenem Widerrufen)
                         .frame(height: 130)
                         .padding(6)
                         .background(RoundedRectangle(cornerRadius: Design.radius.control, style: .continuous).fill(Design.hoverFlaeche))
                         .accessibilityLabel("Notiz")
                 }
+                KanbanDetailVerweise(kanban: kanban, karte: karte)
                 HStack {
                     Button("Archivieren") {
                         kanban.aendere { $0.aendere(karte: karte.id) { $0.archiviert = true } }
@@ -56,6 +60,10 @@ struct KanbanDetail: View {
         .frame(width: Self.breite)
         .frame(maxHeight: .infinity)
         .paneel(dicht: true)
+        .overlay(RoundedRectangle(cornerRadius: Design.radius.karte, style: .continuous)
+            .strokeBorder(kanban.ablageZiel == .karte(karte.id) ? Design.akzent : .clear, lineWidth: 2)
+            .allowsHitTesting(false))
+        .onDrop(of: [.fileURL], isTargeted: kanban.schwebt(ueber: .karte(karte.id))) { app.kanbanNimm($0, an: .karte(karte.id)) }
         .onChange(of: feld) { _, _ in kanban.beendeTextSchritt() }
     }
 

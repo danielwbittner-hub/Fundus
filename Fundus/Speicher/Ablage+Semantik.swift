@@ -31,7 +31,7 @@ extension Ablage {
         """
 
     private func semantikKarten(_ rest: String, _ werte: [Datenbank.Wert]) -> [Semantik.Kartenzeile] {
-        db.lies(Ablage.kartenAbfrage + " WHERE " + rest, werte) { z in
+        db.lies(Ablage.kartenAbfrage + " WHERE e.pfad NOT LIKE 'fundus-board://%' AND " + rest, werte) { z in
             Semantik.Kartenzeile(id: z.ganz(0), name: z.text(1), endung: z.text(2), tags: z.text(3), kommentar: z.text(4),
                                  inhalt: z.text(5), modell: z.textOpt(6), quellhash: z.textOpt(7))
         }
@@ -85,7 +85,7 @@ extension Ablage {
 
     /// Anzahl der Karten mit Volltext – die grobe Obergrenze dessen, was einen Vektor bekommen kann (Bildkarten ohne Text nicht).
     func semantikIndizierteKarten() -> Int {
-        db.lies("SELECT COUNT(*) FROM eintrag WHERE indiziert = 1") { $0.ganz(0) }.first ?? 0
+        db.lies("SELECT COUNT(*) FROM eintrag WHERE indiziert = 1 AND pfad NOT LIKE 'fundus-board://%'") { $0.ganz(0) }.first ?? 0
     }
 
     /// Ein Stück der Vektoren des Modells (ID > `ab`, aufsteigend) für den Aufbau der Matrix im Speicher. Zeilen anderer Modelle fehlen.
@@ -119,7 +119,7 @@ extension Ablage {
             WHERE e.id IN (\(ids.map(String.init).joined(separator: ",")))
         """) { z in
             GlobalTreffer(id: z.ganz(0), boardID: z.ganz(1), boardName: z.text(2), name: z.text(3), pfad: z.text(4),
-                          kategorie: Kategorie(rawValue: z.text(5)) ?? .sonstiges, tags: z.text(6))
+                          kategorie: .gespeichert(z.text(5), pfad: z.text(4)), tags: z.text(6))
         }
         let nachID = Dictionary(zeilen.map { ($0.id, $0) }, uniquingKeysWith: { erste, _ in erste })
         return ids.compactMap { nachID[$0] }

@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// ⌘K-Schnellsuche: findet Objekte über ALLE Leinwände hinweg und springt
-/// direkt dorthin (wechselt bei Bedarf die Leinwand und zentriert die Karte).
-/// Die Ergebnisse stehen in benannten Abschnitten („Karten“, „Sammlungen“, „Ähnliche Bedeutung“) – ein neuer
-/// Abschnitt ist ein weiterer Aufruf in `liste` samt Eintrag in `treffer(an:)`, die Pfeiltasten laufen über alle Abschnitte.
+/// ⌘K-Schnellsuche: findet Objekte über ALLE Leinwände und die Karten aller Boards und springt
+/// direkt dorthin (wechselt bei Bedarf Leinwand oder Board).
+/// Die Ergebnisse stehen in benannten Abschnitten („Karten“, „Board-Karten“, „Sammlungen“, „Ähnliche Bedeutung“). Alle Treffer
+/// bilden EINE Reihe (`abschnitte(…)`): Markierung, Pfeiltasten und Eingabetaste zählen darin – ein neuer Abschnitt ist ein Eintrag dort.
 /// „Ähnliche Bedeutung“ gibt es nur bei eingeschalteter Bedeutungssuche (Einstellungen → Intelligenz & Datenschutz): Karten, die
 /// dem Sinn nach passen, auch ohne gleiche Wörter – rangbasiert, ohne Prozentwerte, als letzter Abschnitt.
 /// „Auf Leinwand filtern“ übernimmt den Suchtext als Filter der aktuellen Leinwand (Pille unter der Kopfleiste).
@@ -12,6 +12,7 @@ struct Schnellsuche: View {
     @FocusState private var fokus: Bool
     @State private var markiert = 0   // hervorgehobener Treffer (Pfeiltasten)
     @State private var leerZeigen = false   // „Keine Treffer“ erst nach der Such-Verzögerung, sonst blitzt es beim Tippen auf
+    @State private var boardTreffer: [KanbanFundstelle] = []   // im Takt der Karten-Suche gerechnet, nicht bei jedem Hover
     @Environment(\.accessibilityReduceMotion) private var reduziert
     @AppStorage("seitenleisteOffen") private var seitenleisteOffen = true            // „Sammlungen“-Treffer öffnen die Seitenleiste
     @AppStorage("seitenleisteAbschnitt") private var seitenleisteAbschnitt = SeitenleistenAbschnitt.bereiche.rawValue
@@ -36,7 +37,22 @@ struct Schnellsuche: View {
         let vorlagen = SammlungVorlagen.alle.map { SammlungsTreffer(quelle: .vorlage($0.schluessel), name: $0.name, symbol: $0.symbol) }
         return (eigene + vorlagen).filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
-    private var gesamt: Int { treffer.count + sammlungsTreffer.count + aehnliche.count }
+    static func abschnitte(imBoard: Bool, karten: [GlobalTreffer], boardKarten: [KanbanFundstelle], sammlungen: [SammlungsTreffer],
+                           aehnliche: [GlobalTreffer]) -> [SuchAbschnitt] {
+        let leinwand = SuchAbschnitt(titel: "Karten", ziele: karten.map(SuchZiel.karte))
+        let brett = SuchAbschnitt(titel: "Board-Karten", ziele: boardKarten.map(SuchZiel.boardKarte))
+        // Vorn steht, was man gerade vor sich hat: Dort öffnet die Eingabetaste dann die erste Karte.
+        return ((imBoard ? [brett, leinwand] : [leinwand, brett]) + [
+            SuchAbschnitt(titel: "Sammlungen", ziele: sammlungen.map(SuchZiel.sammlung)),
+            SuchAbschnitt(titel: "Ähnliche Bedeutung", hilfe: "Karten, die dem Sinn nach passen – auch ohne gleiche Wörter",
+                          ziele: aehnliche.map(SuchZiel.aehnlich)),
+        ]).filter { !$0.ziele.isEmpty }
+    }
+    private var abschnitte: [SuchAbschnitt] {
+        Self.abschnitte(imBoard: app.kanbanAktiv, karten: treffer, boardKarten: boardTreffer, sammlungen: sammlungsTreffer, aehnliche: aehnliche)
+    }
+    private var ziele: [SuchZiel] { abschnitte.flatMap(\.ziele) }
+    private var gesamt: Int { ziele.count }
     private var hinweis: String? {
         IntelligenzModell.suchHinweis(aktiv: intelligenz.semantikAktiv, modellDa: intelligenz.semantikModellDa, fortschritt: intelligenz.semantikFortschritt)
     }
@@ -55,9 +71,10 @@ struct Schnellsuche: View {
                     liste
                 } else if hatText && leerZeigen {
                     LeerZustand(symbole: ["magnifyingglass"], titel: "Keine Treffer",
-                                hinweis: intelligenz.semantikAktiv && intelligenz.semantikModellDa != false
-                                    ? "Gesucht wird in Namen, Inhalten und Schlagworten aller Leinwände – auch nach ähnlicher Bedeutung."
-                                    : "Gesucht wird in Namen, Inhalten und Schlagworten aller Leinwände.", groesse: .kompakt)
+                                hinweis: "Gesucht wird in Namen, Inhalten und Schlagworten aller Leinwände"
+                                    + (app.kanban.boards.isEmpty ? "" : " und in den Karten aller Boards")
+                                    + (intelligenz.semantikAktiv && intelligenz.semantikModellDa != false ? " – auch nach ähnlicher Bedeutung." : "."),
+                                groesse: .kompakt)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, Design.abstand.xl).padding(.vertical, Design.abstand.xl)
                         .transition(.opacity)
@@ -76,7 +93,11 @@ struct Schnellsuche: View {
         .onChange(of: app.paletteBedeutung) { _, _ in markiert = 0 }
         .task(id: app.paletteText) {
             leerZeigen = false
-            try? await Task.sleep(nanoseconds: 450_000_000)   // die Suche entprellt 150 ms und braucht danach ihre Zeit
+            if !hatText { zeigeBoardTreffer([]) }
+            try? await Task.sleep(nanoseconds: 150_000_000)   // entprellt wie die Karten-Suche: beide Listen erscheinen zusammen
+            guard !Task.isCancelled else { return }
+            zeigeBoardTreffer(app.kanban.boards.sucheKarten(app.paletteText))
+            try? await Task.sleep(nanoseconds: 300_000_000)   // zusammen 450 ms: die Karten-Suche braucht nach dem Entprellen ihre Zeit
             guard !Task.isCancelled else { return }            // abgebrochen (weiter getippt): der Leerzustand blitzt nicht auf
             leerZeigen = true
         }
@@ -87,7 +108,8 @@ struct Schnellsuche: View {
         HStack(spacing: Design.abstand.m) {
             Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Design.text.sekundaer)
-            TextField("Über alle Leinwände finden – Name, Inhalt, Schlagwort …", text: Binding(get: { app.paletteText }, set: { app.paletteText = $0 }))
+            TextField(app.kanban.boards.isEmpty ? "Über alle Leinwände finden – Name, Inhalt, Schlagwort …" : "Leinwände und Boards durchsuchen …",
+                      text: Binding(get: { app.paletteText }, set: { app.paletteText = $0 }))
                 .textFieldStyle(.plain).font(.system(size: 17))
                 .focused($fokus)
                 .onSubmit { waehleMarkierten() }
@@ -105,38 +127,37 @@ struct Schnellsuche: View {
     }
 
     private var liste: some View {
-        ScrollViewReader { proxy in
+        let abschnitte = self.abschnitte
+        let anzahl = abschnitte.reduce(0) { $0 + $1.ziele.count }
+        return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 0) {
-                    if !treffer.isEmpty { abschnitt("Karten", treffer, ab: 0) }
-                    if !sammlungsTreffer.isEmpty { sammlungsAbschnitt(ab: treffer.count) }
-                    if !aehnliche.isEmpty {
-                        abschnitt("Ähnliche Bedeutung", aehnliche, ab: treffer.count + sammlungsTreffer.count,
-                                  hilfe: "Karten, die dem Sinn nach passen – auch ohne gleiche Wörter")
+                    ForEach(Array(abschnitte.enumerated()), id: \.element.titel) { nr, a in
+                        abschnitt(a, ab: abschnitte.prefix(nr).reduce(0) { $0 + $1.ziele.count })
                     }
                 }
             }
-            .frame(maxHeight: min(CGFloat(gesamt) * 50 + 34 * CGFloat([!treffer.isEmpty, !sammlungsTreffer.isEmpty, !aehnliche.isEmpty].filter { $0 }.count), 400))
+            .frame(maxHeight: min(CGFloat(anzahl) * 50 + 34 * CGFloat(abschnitte.count), 400))
             .onChange(of: markiert) { _, neu in withAnimation(reduziert ? nil : Design.bewegung.hover) { proxy.scrollTo(neu, anchor: .center) } }
         }
     }
 
     /// Ein benannter Abschnitt der Ergebnisliste; `ab` ist die laufende Nummer des ersten Treffers (für Pfeiltasten und Markierung).
-    private func abschnitt(_ titel: String, _ eintraege: [GlobalTreffer], ab: Int, hilfe: String? = nil) -> some View {
+    private func abschnitt(_ a: SuchAbschnitt, ab: Int) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Text(titel).font(Design.schrift.mikro.weight(.semibold)).foregroundStyle(Design.text.sekundaer)
-                Chip.zaehler(eintraege.count, groesse: .klein)
+                Text(a.titel).font(Design.schrift.mikro.weight(.semibold)).foregroundStyle(Design.text.sekundaer)
+                Chip.zaehler(a.ziele.count, groesse: .klein)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Design.abstand.l).padding(.top, Design.abstand.s).padding(.bottom, Design.abstand.xs)
-            .help(hilfe ?? "")
+            .help(a.hilfe)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            ForEach(Array(eintraege.enumerated()), id: \.element.id) { i, t in
-                zeile(t, hervor: ab + i == markiert)
+            ForEach(Array(a.ziele.enumerated()), id: \.element.id) { i, ziel in
+                zeile(ziel, hervor: ab + i == markiert)
                     .id(ab + i)
-                    .onTapGesture { app.springeZu(t) }
+                    .onTapGesture { oeffne(ziel) }
                     .onHover { if $0 { markiert = ab + i } }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(ab + i == markiert ? [.isButton, .isSelected] : .isButton)
@@ -144,24 +165,33 @@ struct Schnellsuche: View {
         }
     }
 
-    /// Treffer „Sammlungen“: ein Klick zeigt die Seitenleiste mit den Ergebnissen der Sammlung.
-    private func sammlungsAbschnitt(ab: Int) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text("Sammlungen").font(Design.schrift.mikro.weight(.semibold)).foregroundStyle(Design.text.sekundaer)
-                Chip.zaehler(sammlungsTreffer.count, groesse: .klein)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Design.abstand.l).padding(.top, Design.abstand.s).padding(.bottom, Design.abstand.xs)
-            ForEach(Array(sammlungsTreffer.enumerated()), id: \.element.quelle) { i, t in
-                sammlungsZeile(t, hervor: ab + i == markiert)
-                    .id(ab + i)
-                    .onTapGesture { oeffneSammlung(t) }
-                    .onHover { if $0 { markiert = ab + i } }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(ab + i == markiert ? [.isButton, .isSelected] : .isButton)
-            }
+    @ViewBuilder private func zeile(_ ziel: SuchZiel, hervor: Bool) -> some View {
+        switch ziel {
+        case .karte(let t), .aehnlich(let t):   // von einem Board aus ist jede Leinwand ein Wechsel
+            ergebnisZeile(symbol: symbol(t), name: t.name, ortSymbol: "square.stack.3d.up", ort: t.boardName, zusatz: t.tags,
+                          wechsel: app.kanbanAktiv || t.boardID != app.aktivBoard, hervor: hervor)
+        case .boardKarte(let f):
+            ergebnisZeile(symbol: "rectangle.split.3x1", name: f.karte.titel.isEmpty ? "Ohne Titel" : f.karte.titel,
+                          ortSymbol: nil, ort: f.boardName, zusatz: f.spalte, wechsel: f.board != app.aktivesKanban, hervor: hervor)
+        case .sammlung(let t):
+            sammlungsZeile(t, hervor: hervor)
         }
+    }
+
+    private func oeffne(_ ziel: SuchZiel) {
+        switch ziel {
+        case .karte(let t), .aehnlich(let t): app.springeZu(t)
+        case .boardKarte(let f):
+            app.zeigePalette = false
+            app.zeigeKarte(board: f.board, karte: f.karte.id)
+        case .sammlung(let t): oeffneSammlung(t)
+        }
+    }
+
+    private func zeigeBoardTreffer(_ neu: [KanbanFundstelle]) {
+        guard neu != boardTreffer else { return }
+        boardTreffer = neu
+        markiert = 0
     }
 
     private func sammlungsZeile(_ t: SammlungsTreffer, hervor: Bool) -> some View {
@@ -182,29 +212,31 @@ struct Schnellsuche: View {
 
     private func oeffneSammlung(_ t: SammlungsTreffer) {
         app.zeigePalette = false
+        app.verlasseKanban()   // Sammlungen gehören zur Leinwand: sonst öffnete sie sich unsichtbar hinter dem Board
         seitenleisteOffen = true
         seitenleisteAbschnitt = SeitenleistenAbschnitt.sammlungen.rawValue
         app.sam.oeffne(t.quelle)
     }
 
-    private func zeile(_ t: GlobalTreffer, hervor: Bool) -> some View {
+    private func ergebnisZeile(symbol: String, name: String, ortSymbol: String?, ort: String, zusatz: String, wechsel: Bool,
+                               hervor: Bool) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol(t)).font(.system(size: 14, weight: .medium))
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Design.text.sekundaer).frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
-                Text(t.name).font(Design.schrift.text.weight(.medium)).foregroundStyle(Design.text.primaer)
+                Text(name).font(Design.schrift.text.weight(.medium)).foregroundStyle(Design.text.primaer)
                     .lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 6) {
-                    Image(systemName: "square.stack.3d.up").font(.system(size: 9))
-                    Text(t.boardName).lineLimit(1)
-                    if !t.tags.isEmpty {
-                        Text("· \(t.tags)").lineLimit(1).truncationMode(.tail)
+                    if let ortSymbol { Image(systemName: ortSymbol).font(.system(size: 9)) }
+                    Text(ort).lineLimit(1)
+                    if !zusatz.isEmpty {
+                        Text("· \(zusatz)").lineLimit(1).truncationMode(.tail)
                     }
                 }
                 .font(Design.schrift.mikro).foregroundStyle(Design.text.sekundaer)
             }
             Spacer(minLength: 0)
-            if t.boardID != app.aktivBoard {
+            if wechsel {
                 Chip("wechseln", stil: .akzent, groesse: .klein)
             }
             Image(systemName: "return").font(.system(size: 11))
@@ -227,7 +259,9 @@ struct Schnellsuche: View {
                 Text("↑↓ wählen   ↩ springen   esc schließen")
                     .font(Design.schrift.mikro).foregroundStyle(Design.text.sekundaer)
                 Spacer(minLength: 8)
-                if !(treffer.isEmpty && !aehnliche.isEmpty) {   // der Filter kennt nur Wörter: bei reinen Bedeutungstreffern bliebe die Leinwand leer
+                // Der Filter kennt nur Wörter der Leinwand: bei reinen Bedeutungs- oder Board-Treffern bliebe sie leer, und im Board
+                // änderte er unsichtbar die verdeckte Leinwand.
+                if !app.kanbanAktiv && !(treffer.isEmpty && !(aehnliche.isEmpty && boardTreffer.isEmpty)) {
                     Button { app.suchtext = app.paletteText; app.zeigePalette = false } label: {
                         Label("Auf Leinwand filtern", systemImage: "line.3.horizontal.decrease")
                             .font(Design.schrift.klein.weight(.medium)).foregroundStyle(Design.akzent)
@@ -249,21 +283,33 @@ struct Schnellsuche: View {
     }
 
     private func waehleMarkierten() {
-        if markiert >= treffer.count, markiert - treffer.count < sammlungsTreffer.count {
-            oeffneSammlung(sammlungsTreffer[markiert - treffer.count]); return
-        }
-        let ab = treffer.count + sammlungsTreffer.count
-        if markiert >= ab, markiert - ab < aehnliche.count { app.springeZu(aehnliche[markiert - ab]); return }
-        guard markiert < treffer.count else {
-            if let erste = treffer.first { app.springeZu(erste) }
-            return
-        }
-        app.springeZu(treffer[markiert])
+        let alle = ziele
+        guard !alle.isEmpty else { return }
+        oeffne(alle[alle.indices.contains(markiert) ? markiert : 0])
     }
 }
 
+/// Ein wählbares Ziel der Schnellsuche.
+enum SuchZiel: Identifiable {
+    case karte(GlobalTreffer), aehnlich(GlobalTreffer), boardKarte(KanbanFundstelle), sammlung(SammlungsTreffer)
+    var id: String {
+        switch self {
+        case .karte(let t): return "k\(t.id)"
+        case .aehnlich(let t): return "a\(t.id)"
+        case .boardKarte(let f): return "b" + f.id
+        case .sammlung(let t): return "s" + t.quelle.id
+        }
+    }
+}
+
+struct SuchAbschnitt {
+    let titel: String
+    var hilfe = ""
+    let ziele: [SuchZiel]
+}
+
 /// Ein Treffer des Abschnitts „Sammlungen“ der Schnellsuche.
-private struct SammlungsTreffer {
+struct SammlungsTreffer {
     var quelle: SammlungsQuelle
     var name: String
     var symbol: String

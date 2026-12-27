@@ -159,6 +159,9 @@ oder `NO` (nicht `ja`/`true`). Was die App nicht versteht, meldet sie als `WARNU
 |---|---|
 | `-FundusDemo YES` * | legt die Demo-Bibliothek in `-dbOrt` an (oder nutzt sie wieder, wenn dort der Marker `.fundus-demo` liegt) |
 | `-FundusKanban w` | legt zwei ausgedachte Kanban-Boards an: `board` zeigt das erste, `karte` öffnet darin eine Karte, `leinwand` bleibt auf der Leinwand (nur die Reiter kommen dazu), `ziehen` hält eine Karte mitten im Zug fest |
+| `-FundusKanban ordner…` | Boards mit ausgedachten Ordnern und Dateien unter `<Bibliothek>/Kanban-Beispiele/`: `ordner` (Übersicht), `ordnerkarte` (offene Karte), `ordnerunten` (Karte unten), `ordnerfehlt` (fehlende Ziele), `ordnerziehen`/`ordnerspalte` (Ablege-Hervorhebung an Karte bzw. Spalte) |
+| `-FundusKanban uebersicht…` | Seitenleiste: `uebersicht` (Boards, Fällig, Ordner), `uebersicht-karte` (mit offener Karte), `uebersicht-suche` / `uebersicht-suche-leinwand` (Schnellsuche im Board bzw. auf der Leinwand) |
+| `-FundusKanban platz…` | Board als Objekt auf der Leinwand: `platz` (groß und als Pille, mit Verbindung), `platz-ziehen` (Karte mitten im Zug), `platz-wahl` (Board-Wahl am Dock), `platz-export` (gelöschtes Board als Platzhalter, Bild-Export nach `/private/tmp/fundus-leinwand/export.png`) |
 | `-FundusBoard n` | Board Nr. n (ganze Zahl, 1-basiert, höchstens so viele wie es Leinwände gibt) ist beim Start aktiv |
 | `-FundusAuswahl Name` | wählt Karte, Mappe oder Notiz, deren Name/Text so beginnt (Groß/klein und Akzente egal), und zentriert sie |
 | `-FundusHover Name` | zeigt die **Karte** (Datei, Link oder Finder-Ordner – Mappen, Zettel und Textfelder haben keinen Hover), deren Name so beginnt, im Hover-Zustand (Lift, Schnellaktionen oben rechts); wählt sie **nicht** aus und zentriert die Ansicht nur, wenn kein `-FundusAuswahl` angegeben ist. Warnung, wenn keine Karte passt oder die Karte in einer eingeklappten Mappe verborgen ist |

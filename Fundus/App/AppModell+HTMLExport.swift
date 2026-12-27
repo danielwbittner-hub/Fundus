@@ -87,7 +87,8 @@ extension AppModell {
         for b in infos {
             if Task.isCancelled { break }
             let inhalt = b.id == aktiv ? live : await ablage?.ladeBoard(b.id)
-            if let inhalt { quellen.append(.init(info: b, inhalt: inhalt, vorschauOrdner: vorschauOrdner)) }
+            // Boards auf der Leinwand bleiben draußen (keine Datei; der Betrachter kennt keine Boards).
+            if let inhalt { quellen.append(.init(info: b, inhalt: inhalt.ohneBoards, vorschauOrdner: vorschauOrdner)) }
         }
         return (quellen, umfang == .auswahl ? gewaehlt : nil)
     }

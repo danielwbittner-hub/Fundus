@@ -5,6 +5,7 @@ enum Kategorie: String {
     case pdf, bild, vektor, indesign, idml, text, office, sonstiges
     case ordnerExtern   // ein echter Ordner aus dem Finder (Referenz, zeigt Inhalt)
     case weblink        // ein Link auf eine Website
+    case kanban         // ein Kanban-Board, das auf der Leinwand liegt (Pfad `fundus-board://<Kennung>`)
 
     static func fuer(endung: String) -> Kategorie {
         switch endung.lowercased() {
@@ -34,7 +35,14 @@ enum Kategorie: String {
         case .sonstiges: return "doc"
         case .ordnerExtern: return "folder.fill"
         case .weblink: return "globe"
+        case .kanban: return "rectangle.split.3x1"
         }
+    }
+
+    /// Die Kategorie einer gespeicherten Karte. Beim Board gilt der Pfad, auch wenn die gespeicherte Kategorie abweicht: Eine ältere
+    /// Fassung kennt „kanban“ nicht und könnte sie überschreiben.
+    static func gespeichert(_ roh: String, pfad: String) -> Kategorie {
+        pfad.hasPrefix(Eintrag.kanbanPraefix) ? .kanban : (Kategorie(rawValue: roh) ?? .sonstiges)
     }
 }
 
@@ -86,7 +94,11 @@ struct Eintrag: Identifiable, Equatable {
 
     var istOrdnerRef: Bool { kategorie == .ordnerExtern }
     var istWeblink: Bool { kategorie == .weblink }
-    var istDatei: Bool { kategorie != .ordnerExtern && kategorie != .weblink }
+    var istDatei: Bool { kategorie != .ordnerExtern && kategorie != .weblink && kategorie != .kanban }
+    static let kanbanPraefix = "fundus-board://"
+    var istKanban: Bool { kategorie == .kanban }
+    /// Kennung des Boards, das diese Karte zeigt (nil = keine Board-Karte). Das Board selbst gehört nicht der Karte.
+    var kanbanID: String? { istKanban ? String(pfad.dropFirst(Self.kanbanPraefix.count)) : nil }
     /// Ziel-URL eines Weblinks (pfad enthält die vollständige URL-Zeichenkette).
     var webURL: URL? { istWeblink ? URL(string: pfad) : nil }
     /// Hostname eines Weblinks für die kompakte Anzeige.

@@ -316,7 +316,11 @@ struct KarteAnsicht: View, Equatable {
 
     private var markiert: Bool { app.istMarkiert(.karte(e.id)) }
     private var einzeln: Bool { app.auswahl == .karte(e.id) }
-    private var form: RoundedRectangle { RoundedRectangle(cornerRadius: Design.radius.karte, style: .continuous) }
+    private var form: RoundedRectangle {
+        // Ein klein gezogenes Board ist eine Pille.
+        let pille = e.istKanban && e.hoehe < BoardMass.kleinsteHoehe
+        return RoundedRectangle(cornerRadius: pille ? e.hoehe / 2 : Design.radius.karte, style: .continuous)
+    }
     private var matte: Color { vorschauDurchsichtig ? Design.vorschauGrund : Design.vorschauGrundDeckend }
     /// Auf der Leinwand zeigt die Karte alles; in der Präsentation nur Vorschau und Namen: Kommentare, Schlagworte, Größe, Typ-Badge und
     /// Status sind oft intern gemeint und gehören nicht auf eine Folie vor Publikum.
@@ -333,7 +337,7 @@ struct KarteAnsicht: View, Equatable {
     /// Beim Skalieren: Links und Finder-Ordner lassen sich frei in Breite/Höhe
     /// ziehen; Dateien (Bild, PDF, Grafik …) behalten ihr Seitenverhältnis.
     private var griffVerhaeltnis: Double? {
-        (e.istWeblink || e.istOrdnerRef) ? nil : e.seitenverhaeltnis
+        e.istDatei ? e.seitenverhaeltnis : nil
     }
 
     var body: some View {
@@ -348,7 +352,7 @@ struct KarteAnsicht: View, Equatable {
             .federAnimation(value: zieht)
             .overlay {
                 if hoverAn || einzeln {
-                    EckGriffe(verh: griffVerhaeltnis, minB: 120, minH: 72,
+                    EckGriffe(verh: griffVerhaeltnis, minB: e.istKanban ? 140 : 120, minH: e.istKanban ? 40 : 72,
                               ecken: e.symbol.isEmpty ? Ecke.allCases : [.obenRechts, .untenLinks, .untenRechts],
                               rechteck: { CGRect(x: e.x, y: e.y, width: e.breite, height: e.hoehe) },
                               beginn: { app.beginneAktion() },
@@ -367,7 +371,7 @@ struct KarteAnsicht: View, Equatable {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if hoverAn {
+                if hoverAn, !e.istKanban {   // das Board hat oben rechts „Board öffnen“
                     KameraLeser {
                         schnellleiste
                             .onChange(of: leisteDecktBadge, initial: true) { _, neu in badgeWeicht = neu }
@@ -388,7 +392,7 @@ struct KarteAnsicht: View, Equatable {
             .onTapGesture(count: 2) { app.oeffne(e) }
             .onTapGesture(count: 1) { app.objektGetippt(.karte(e.id)) }
             .contextMenu { menue }
-            .help(e.pfad)
+            .help(e.istKanban ? "" : e.pfad)
             .modifier(KarteZugaenglichkeit(e: e, markiert: markiert))
     }
 
@@ -462,6 +466,7 @@ struct KarteAnsicht: View, Equatable {
         switch e.kategorie {
         case .ordnerExtern: ordnerKarte
         case .weblink:      linkKarte
+        case .kanban:       BoardObjekt(kanban: app.kanban, e: e)
         default:
             VStack(spacing: 0) {
                 vorschauFlaeche
@@ -714,7 +719,11 @@ struct KarteAnsicht: View, Equatable {
     }
 
     @ViewBuilder private var menue: some View {
-        if e.istWeblink {
+        if e.istKanban {
+            Button("Board öffnen") { app.oeffne(e) }
+            Divider()
+            Button("Von der Pinnwand entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
+        } else if e.istWeblink {
             Button("Im Browser öffnen") { app.oeffne(e) }
             Button("Adresse kopieren") {
                 NSPasteboard.general.clearContents()
@@ -766,7 +775,20 @@ private struct KarteZugaenglichkeit: ViewModifier {
 
     private var art: String { e.istWeblink ? "Link" : (e.istOrdnerRef ? "Finder-Ordner" : e.endung.uppercased()) }
 
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
+        if e.istKanban {   // die Karten im Board und „Board öffnen“ bleiben einzeln erreichbar
+            content
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Board \(e.name)")
+                .accessibilityAddTraits(markiert ? .isSelected : [])
+                .accessibilityAction(named: "Board öffnen") { app.oeffne(e) }
+                .accessibilityAction(named: "Schlagwort hinzufügen") { app.einzelAuswahl(.karte(e.id)); app.fokusSchlagwort = e.id }
+        } else {
+            datei(content)
+        }
+    }
+
+    private func datei(_ content: Content) -> some View {
         content
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(e.defekt ? "\(e.name), \(art), Datei fehlt" : "\(e.name), \(art)")

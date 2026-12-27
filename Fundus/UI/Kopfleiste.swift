@@ -12,10 +12,8 @@ struct Kopfleiste: View {
             ReiterLeiste(kanban: app.kanban, maxBreite: masse.reiterMax)
             Spacer(minLength: 0)
             HStack(spacing: Chrome.abstand) {
-                if !app.kanbanAktiv {   // Suche und Defekt-Chip gelten der Leinwand; das Board hat seinen eigenen Filter
-                    if !app.defekteEintraege.isEmpty { DefektChip() }
-                    SuchKapsel(kompakt: masse.kompakt)
-                }
+                if !app.kanbanAktiv, !app.defekteEintraege.isEmpty { DefektChip() }   // gilt nur der Leinwand
+                SuchKapsel(kompakt: masse.kompakt)
                 AnsichtGruppe()
             }
             .misst($rechts)
@@ -61,6 +59,7 @@ struct ReiterLeiste: View {
                 Button(k.belegt ? "Neue Leinwand  (\(k.anzeige))" : "Neue Leinwand") { app.neueLeinwand() }
                 Section("Neues Board") {
                     ForEach(KanbanVorlage.allCases) { v in Button(v.titel) { app.neuesKanban(v) } }
+                    Button("Board mit Projektordner …") { app.boardMitProjektordner() }
                 }
             }
         }
@@ -145,7 +144,7 @@ private struct KanbanReiter: View {
             TextField("Name", text: $entwurf)
                 .textFieldStyle(.plain).font(Design.schrift.text.weight(.medium))
                 .focused($fokus).frame(width: 120)
-                .onSubmit { app.kanban.benenne(board: b.id, entwurf); bearbeite = false }
+                .onSubmit { app.benenneKanban(b.id, entwurf); bearbeite = false }
                 .onExitCommand { bearbeite = false }
                 .padding(.horizontal, Design.abstand.m).padding(.vertical, 6)
                 .background(Capsule().fill(Design.akzentTint))
@@ -178,8 +177,8 @@ private struct KanbanReiter: View {
 
 // MARK: - Suche, Defekt-Chip, Ansicht
 
-/// Suche als ⌘K-Kapsel: öffnet die Schnellsuche. Zeigt „Suchen …“, die Zahl der Karten dezent und das Kürzel; unter 1000 pt
-/// Fensterbreite nur die Lupe.
+/// Suche als ⌘K-Kapsel: öffnet die Schnellsuche. Auf der Leinwand „Suchen …“ samt dezenter Zahl der Karten, im Board „Karten und
+/// Dateien suchen …“; dazu das Kürzel. Unter 1000 pt Fensterbreite nur die Lupe.
 private struct SuchKapsel: View {
     @EnvironmentObject var app: AppModell
     @EnvironmentObject var kuerzel: Tastenkuerzel
@@ -190,7 +189,8 @@ private struct SuchKapsel: View {
         let k = kuerzel.kuerzel(.schnellsuche)
         let taste = k.belegt ? k.anzeige : ""
         let n = app.eintraege.count
-        let zahlHilfe = n == 1 ? "1 Karte auf dieser Leinwand" : "\(n) Karten auf dieser Leinwand"
+        let imBoard = app.kanbanAktiv
+        let zahlHilfe = imBoard ? "" : n == 1 ? "1 Karte auf dieser Leinwand" : "\(n) Karten auf dieser Leinwand"
         Button { app.oeffnePalette() } label: {
             Group {
                 if kompakt {
@@ -199,13 +199,13 @@ private struct SuchKapsel: View {
                 } else {
                     HStack(spacing: Design.abstand.s) {
                         Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .medium))
-                        Text("Suchen …").font(Design.schrift.text)
+                        Text(imBoard ? "Karten und Dateien suchen …" : "Suchen …").font(Design.schrift.text).lineLimit(1)
                         Spacer(minLength: 0)
-                        Text("\(n)").font(Design.schrift.zahl).help(zahlHilfe)   // kein Chip: ⌘K bleibt die einzige Kapsel
+                        if !imBoard { Text("\(n)").font(Design.schrift.zahl).help(zahlHilfe) }   // kein Chip: ⌘K bleibt die einzige Kapsel
                         if !taste.isEmpty { Chip(taste, groesse: .klein) }
                     }
                     .padding(.horizontal, Design.abstand.m)
-                    .frame(width: Chrome.sucheBreite, height: Chrome.kopfHoehe)
+                    .frame(width: imBoard ? Chrome.sucheBreite + 40 : Chrome.sucheBreite, height: Chrome.kopfHoehe)   // der längere Text braucht Platz
                 }
             }
             .foregroundStyle(hover ? Design.text.primaer : Design.text.sekundaer)
@@ -218,9 +218,10 @@ private struct SuchKapsel: View {
         .hoverAnimation(value: hover)
         .chromeFlaeche("suche")
         .help(taste.isEmpty ? "Schnell finden" : "Schnell finden  (\(taste))")
-        .accessibilityLabel("Suchen")   // so heißt der sichtbare Text (Sprachsteuerung sagt, was sie liest)
+        .accessibilityLabel(imBoard ? "Karten und Dateien suchen" : "Suchen")   // so heißt der sichtbare Text (Sprachsteuerung sagt, was sie liest)
         .accessibilityValue(zahlHilfe)
-        .accessibilityHint("Öffnet die Schnellsuche über alle Leinwände")
+        .accessibilityHint(app.kanban.boards.isEmpty ? "Öffnet die Schnellsuche über alle Leinwände"
+                                                     : "Öffnet die Schnellsuche über alle Leinwände und Boards")
     }
 }
 

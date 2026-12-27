@@ -21,9 +21,8 @@ struct KanbanAnsicht: View {
         let griff: CGSize       // vom Zeiger zur linken oberen Ecke der Karte
         let breite: CGFloat
         var punkt: CGPoint
-        var ziel: Ziel?
+        var ziel: KanbanZiel?
     }
-    struct Ziel: Equatable { let spalte: String; let vor: String? }
 
     var body: some View {
         Group {
@@ -40,12 +39,17 @@ struct KanbanAnsicht: View {
                 }
                 // Der Sync-Hinweis steht an derselben Stelle wie die Kopfzeile: ihm Platz lassen.
                 .padding(.top, Chrome.kontextOben + (app.syncMeldungen.isEmpty ? 0 : Chrome.bannerHoehe + Chrome.abstand))
+                .padding(.leading, KanbanSeitenleiste.platz(app))
                 .padding(.bottom, Chrome.untenFrei)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .overlay(alignment: .topLeading) { geist(board) }
                 .coordinateSpace(name: Self.raum)
                 .meldeRahmen("board", in: .global)   // Ursprung des Boards im Fenster (Selbsttest „Ziehen“)
                 .onPreferenceChange(KanbanRahmen.self) { kanban.rahmen = $0 }
+                .task(id: board.alleVerweise) { kanban.sehNach(board.alleVerweise) }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    kanban.sehNach(kanban.board?.alleVerweise ?? [])
+                }
             }
         }
         .background(Design.leinwand.ignoresSafeArea())
@@ -55,12 +59,23 @@ struct KanbanAnsicht: View {
     // MARK: Kopfzeile
 
     private func kopf(_ board: KanbanBoard) -> some View {
+        ViewThatFits(in: .horizontal) {
+            kopfZeile(board, mitVerweisen: true)
+            VStack(alignment: .leading, spacing: Design.abstand.s) {
+                kopfZeile(board, mitVerweisen: false)
+                KanbanKopfVerweise(kanban: kanban, board: board)
+            }
+        }
+        .padding(.horizontal, Chrome.rand)
+    }
+
+    private func kopfZeile(_ board: KanbanBoard, mitVerweisen: Bool) -> some View {
         let ueber = board.ueberfaellige()
         return HStack(spacing: Design.abstand.s) {
             if umbenennen {
                 TextField("Name", text: $entwurf).textFieldStyle(.plain).font(Design.schrift.ueberschrift)
                     .focused($nameFokus).frame(width: 260)
-                    .onSubmit { kanban.benenne(board: board.id, entwurf); umbenennen = false }
+                    .onSubmit { app.benenneKanban(board.id, entwurf); umbenennen = false }
                     .onExitCommand { umbenennen = false }
             } else {
                 Text(board.name).font(Design.schrift.ueberschrift).foregroundStyle(Design.text.primaer).lineLimit(1)
@@ -70,13 +85,13 @@ struct KanbanAnsicht: View {
             }
             Chip("\(board.offeneKarten) offen")
             if ueber > 0 { Chip("\(ueber) überfällig", stil: .fehler) }
+            if mitVerweisen { KanbanKopfVerweise(kanban: kanban, board: board) }
             Spacer(minLength: Design.abstand.m)
             filter(board)
             let archiviert = board.spalten.flatMap(\.karten).filter(\.archiviert).count
             IconKnopf(symbol: "archivebox", titel: "Archiv (\(archiviert))", aktiv: archivOffen) { archivOffen.toggle() }
                 .popover(isPresented: $archivOffen, arrowEdge: .bottom) { KanbanArchiv(kanban: kanban) }
         }
-        .padding(.horizontal, Chrome.rand)
     }
 
     private func filter(_ board: KanbanBoard) -> some View {
@@ -116,6 +131,7 @@ struct KanbanAnsicht: View {
             .padding(.horizontal, Chrome.rand).padding(.bottom, 2)
             .frame(maxHeight: .infinity, alignment: .top)
         }
+        .meldeRahmen("sicht")   // sichtbarer Ausschnitt: nur darin gibt es ein Ziel
     }
 
     @ViewBuilder private var neueSpalte: some View {
@@ -147,16 +163,7 @@ struct KanbanAnsicht: View {
                       breite: r.width, punkt: wert.location)
         }
         zug?.punkt = wert.location
-        zug?.ziel = ziel(wert.location, ohne: karte)
-    }
-
-    /// Spalte nach der Zeiger-Spalte, Platz „vor der ersten sichtbaren Karte, deren Mitte unter dem Zeiger liegt“.
-    private func ziel(_ p: CGPoint, ohne karte: String) -> Ziel? {
-        guard let s = kanban.board?.spalten.first(where: { s in
-            kanban.rahmen["s" + s.id].map { p.x >= $0.minX - 6 && p.x <= $0.maxX + 6 } ?? false
-        }) else { return nil }
-        let vor = s.sichtbare.first { k in k.id != karte && kanban.passt(k) && (kanban.rahmen[k.id].map { p.y < $0.midY } ?? false) }
-        return Ziel(spalte: s.id, vor: vor?.id)
+        zug?.ziel = kanban.board?.zugZiel(wert.location, ohne: karte, rahmen: kanban.rahmen, passt: kanban.passt)
     }
 
     private func lasseLos() {
@@ -201,6 +208,7 @@ private struct KanbanSpaltenAnsicht: View {
     let zug: KanbanAnsicht.Zug?
     let ziehe: (String, DragGesture.Value) -> Void
     let lasseLos: () -> Void
+    @EnvironmentObject private var app: AppModell
     @State private var umbenennen = false
     @State private var entwurf = ""
     @State private var loeschFrage = false
@@ -209,6 +217,7 @@ private struct KanbanSpaltenAnsicht: View {
     var body: some View {
         let karten = spalte.sichtbare.filter(kanban.passt)
         let ziel = zug?.ziel?.spalte == spalte.id ? zug?.ziel : nil
+        let dateiZiel = kanban.ablageZiel == .spalte(spalte.id)
         VStack(alignment: .leading, spacing: Design.abstand.s) {
             kopf(karten.count)
             if kanban.eingabe == .karte(spalte: spalte.id) {
@@ -223,6 +232,9 @@ private struct KanbanSpaltenAnsicht: View {
                         karte(k)
                     }
                     if ziel != nil, ziel?.vor == nil { luecke }
+                    if dateiZiel {
+                        luecke.overlay(Text("Neue Karte").font(Design.schrift.klein.weight(.medium)).foregroundStyle(Design.akzent))
+                    }
                 }
                 .padding(.bottom, 2)
             }
@@ -232,8 +244,10 @@ private struct KanbanSpaltenAnsicht: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(RoundedRectangle(cornerRadius: Design.radius.karte, style: .continuous).fill(KanbanAnsicht.spaltenGrund))
         .overlay(RoundedRectangle(cornerRadius: Design.radius.karte, style: .continuous)
-            .strokeBorder(ziel != nil ? Design.akzent : Design.kontur))
+            .strokeBorder(ziel != nil || dateiZiel ? Design.akzent : Design.kontur, lineWidth: dateiZiel ? 2 : 1))
         .meldeRahmen("s" + spalte.id)
+        .contentShape(Rectangle())
+        .onDrop(of: [.fileURL], isTargeted: kanban.schwebt(ueber: .spalte(spalte.id))) { app.kanbanNimm($0, an: .spalte(spalte.id)) }
         .alert("Spalte löschen?", isPresented: $loeschFrage) {
             Button("Löschen", role: .destructive) { loesche() }
             Button("Abbrechen", role: .cancel) {}
@@ -257,12 +271,14 @@ private struct KanbanSpaltenAnsicht: View {
     }
 
     private func karte(_ k: KanbanKarte) -> some View {
-        KanbanKartenInhalt(karte: k, board: board, erledigt: spalte.erledigt)
+        let dateiZiel = kanban.ablageZiel == .karte(k.id)
+        return KanbanKartenInhalt(karte: k, board: board, erledigt: spalte.erledigt, ablegen: dateiZiel)
             .overlay(RoundedRectangle(cornerRadius: Design.radius.control, style: .continuous)
-                .strokeBorder(kanban.offeneKarte == k.id ? Design.akzent : .clear, lineWidth: 1.5))
+                .strokeBorder(kanban.offeneKarte == k.id || dateiZiel ? Design.akzent : .clear, lineWidth: dateiZiel ? 2.5 : 1.5))
             .opacity(zug?.karte == k.id ? 0.35 : 1)
             .meldeRahmen(k.id)
             .contentShape(Rectangle())
+            .onDrop(of: [.fileURL], isTargeted: kanban.schwebt(ueber: .karte(k.id))) { app.kanbanNimm($0, an: .karte(k.id)) }
             .onTapGesture { kanban.offeneKarte = k.id }
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(KanbanAnsicht.raum))
                 .onChanged { ziehe(k.id, $0) }
@@ -374,8 +390,10 @@ struct KanbanKartenInhalt: View {
     let karte: KanbanKarte
     let board: KanbanBoard
     let erledigt: Bool
+    var ablegen = false   // Dateien aus dem Finder schweben darüber
 
     var body: some View {
+        let dateien = karte.verweise.filter { !$0.istOrdner }.count
         let labels = board.labels.filter { karte.labels.contains($0.id) }
         let check = karte.checkliste
         VStack(alignment: .leading, spacing: 6) {
@@ -389,7 +407,17 @@ struct KanbanKartenInhalt: View {
                 .foregroundStyle(erledigt || karte.titel.isEmpty ? Design.text.sekundaer : Design.text.primaer)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-            if karte.faellig != nil || check.gesamt > 0 || !karte.notiz.isEmpty {
+            KanbanKartenVerweise(karte: karte)
+            if ablegen {
+                Label("Ordner oder Datei hier ablegen", systemImage: "folder.badge.plus")
+                    .font(Design.schrift.klein.weight(.medium)).foregroundStyle(Design.akzent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Design.abstand.s)
+                    .background(RoundedRectangle(cornerRadius: Design.radius.chip, style: .continuous).fill(Design.akzentTint))
+                    .overlay(RoundedRectangle(cornerRadius: Design.radius.chip, style: .continuous)
+                        .strokeBorder(Design.akzent, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3])))
+            }
+            if karte.faellig != nil || check.gesamt > 0 || !karte.notiz.isEmpty || dateien > 0 {
                 HStack(spacing: 6) {
                     if let tag = karte.faellig {
                         Chip(KanbanFaellig.kurz(tag), symbol: "calendar", stil: stil(tag), groesse: .klein)
@@ -400,6 +428,12 @@ struct KanbanKartenInhalt: View {
                     } else if !karte.notiz.isEmpty {
                         Image(systemName: "text.alignleft").font(.system(size: 10)).foregroundStyle(Design.text.sekundaer)
                             .accessibilityLabel("Hat eine Notiz")
+                    }
+                    if dateien > 0 {
+                        HStack(spacing: 3) { Image(systemName: "doc"); Text("\(dateien)") }
+                            .font(Design.schrift.mikro).foregroundStyle(Design.text.sekundaer)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(dateien == 1 ? "1 Datei" : "\(dateien) Dateien")
                     }
                 }
             }
@@ -437,6 +471,9 @@ struct KanbanDock: View {
             }
             .disabled(kanban.board?.spalten.isEmpty ?? true)
             IconKnopf(symbol: "rectangle.split.3x1", titel: "Neue Spalte", groesse: Chrome.dockKnopf) { kanban.eingabe = .spalte }
+            IconKnopf(symbol: "folder.badge.plus", titel: "Ordner verknüpfen", groesse: Chrome.dockKnopf) {
+                app.waehleKanbanVerweise(ordner: true, an: .board)
+            }
             Trenner(.vertical, laenge: 20).frame(width: Chrome.dockTrenner)
             IconKnopf(symbol: Werkzeugbefehl.widerrufen.symbol, titel: Werkzeugbefehl.widerrufen.titel,
                       kuerzel: zurueck.belegt ? zurueck.anzeige : "", groesse: Chrome.dockKnopf) { app.rueckgaengig() }

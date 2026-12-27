@@ -2,6 +2,37 @@ import Foundation
 
 /// Kanban-Boards. Nicht zu verwechseln mit den Leinwänden, die in der Datenbank `board` heißen: Kanban hat eigene Typen und
 /// eigene Tabellen. Reine Werte – ein Board samt Spalten, Karten und Labels wird als Ganzes gespeichert und widerrufen.
+/// Verknüpfung zu einer Datei oder einem Ordner im Finder: nur ein Verweis, nichts wird kopiert oder verschoben.
+struct KanbanVerweis: Identifiable, Equatable {
+    var id = KanbanBoard.neueID()
+    var pfad: String
+    var lesezeichen: String? = nil   // Security-Scoped Bookmark (base64), wie bei den Karten der Leinwand
+    var istOrdner: Bool
+    var name: String { (pfad as NSString).lastPathComponent }
+}
+
+/// Was beim Nachsehen über eine Verknüpfung bekannt wurde. Steht NICHT im Board (sonst wäre jedes Nachsehen ein Widerrufen-Schritt).
+struct KanbanVerweisStand: Equatable {
+    var fehlt = false
+    var anzahl: Int? = nil   // Objekte im Ordner
+    var ort: String? = nil   // Fundort – nach Verschieben oder Umbenennen ein anderer als im Board
+    var geaendert: Date? = nil
+    var groesse: Int64? = nil   // Datei
+    var inhalt: [Zeile] = []    // die ersten Objekte im Ordner
+
+    struct Zeile: Equatable {
+        var name: String
+        var istOrdner: Bool
+        var groesse: Int64? = nil
+    }
+}
+
+/// Wohin Dateien oder Ordner aus dem Finder gehängt werden: ans Board, an eine Karte oder als neue Karten in eine Spalte.
+enum KanbanAblage: Equatable { case board, karte(String), spalte(String) }
+
+/// Wohin ein Zug eine Karte bringen würde: Spalte und die Karte, vor der sie landet (nil = ans Ende).
+struct KanbanZiel: Equatable { let spalte: String; let vor: String? }
+
 struct KanbanBoard: Identifiable, Equatable {
     /// Von der App vergeben (nicht von der Datenbank): Eine Karte gibt es sofort, und „Widerrufen“ bringt dieselbe ID zurück.
     static func neueID() -> String { UUID().uuidString }
@@ -11,6 +42,7 @@ struct KanbanBoard: Identifiable, Equatable {
     var erstellt = Date().timeIntervalSince1970
     var spalten: [KanbanSpalte] = []
     var labels: [KanbanLabel] = []
+    var verweise: [KanbanVerweis] = []   // Projektordner des Boards
 }
 
 struct KanbanSpalte: Identifiable, Equatable {
@@ -31,6 +63,7 @@ struct KanbanKarte: Identifiable, Equatable {
     /// Kalendertag „2027-03-05“ – ohne Uhrzeit und Zeitzone.
     var faellig: String? = nil
     var labels: Set<String> = []
+    var verweise: [KanbanVerweis] = []
     var archiviert = false
     var erstellt = Date().timeIntervalSince1970
 
@@ -177,6 +210,65 @@ extension KanbanBoard {
         labels.removeAll { $0.id == label }
         for s in spalten.indices {
             for k in spalten[s].karten.indices { spalten[s].karten[k].labels.remove(label) }
+        }
+    }
+}
+
+extension KanbanBoard {
+    /// Ziel eines Zugs: die Spalte nach der x-Lage des Zeigers, darin „vor der ersten (passenden) Karte, deren Mitte unter dem
+    /// Zeiger liegt“. `rahmen`: Spalten unter „s“+Kennung, Karten unter ihrer Kennung, im selben Koordinatenraum wie `p`.
+    /// „sicht“ (optional): der sichtbare Ausschnitt. Außerhalb (Seitenleiste, offene Karte) liegen nur weggerollte Spalten.
+    func zugZiel(_ p: CGPoint, ohne karte: String?, rahmen: [String: CGRect], passt: (KanbanKarte) -> Bool = { _ in true }) -> KanbanZiel? {
+        if let sicht = rahmen["sicht"], p.x < sicht.minX || p.x > sicht.maxX { return nil }
+        guard let s = spalten.first(where: { s in
+            rahmen["s" + s.id].map { p.x >= $0.minX - 6 && p.x <= $0.maxX + 6 } ?? false
+        }) else { return nil }
+        let vor = s.sichtbare.first { k in k.id != karte && passt(k) && (rahmen[k.id].map { p.y < $0.midY } ?? false) }
+        return KanbanZiel(spalte: s.id, vor: vor?.id)
+    }
+}
+
+// MARK: - Verknüpfungen mit dem Finder
+
+extension KanbanBoard {
+    var alleVerweise: [KanbanVerweis] { verweise + spalten.flatMap { $0.karten.flatMap(\.verweise) } }
+
+    /// „X von Y erledigt“: alle nicht archivierten Karten; erledigt sind die in Fertig-Spalten.
+    var fortschritt: (erledigt: Int, gesamt: Int) {
+        let gesamt = spalten.reduce(0) { $0 + $1.sichtbare.count }
+        return (gesamt - offeneKarten, gesamt)
+    }
+
+    /// Hängt nur an, was dort noch nicht verknüpft ist (gleicher Pfad). `.spalte`: je Ziel eine neue Karte am Ende.
+    mutating func verknuepfe(_ neue: [KanbanVerweis], an wohin: KanbanAblage) {
+        func ohneDoppelte(_ vorhandene: [KanbanVerweis]) -> [KanbanVerweis] {
+            var pfade = Set(vorhandene.map(\.pfad))
+            return neue.filter { pfade.insert($0.pfad).inserted }
+        }
+        switch wohin {
+        case .board: verweise += ohneDoppelte(verweise)
+        case .karte(let id): aendere(karte: id) { $0.verweise += ohneDoppelte($0.verweise) }
+        case .spalte(let id):
+            guard let s = spalten.firstIndex(where: { $0.id == id }) else { return }
+            spalten[s].karten += ohneDoppelte([]).map { v in
+                KanbanKarte(titel: v.istOrdner ? v.name : (v.name as NSString).deletingPathExtension, verweise: [v])
+            }
+        }
+    }
+
+    mutating func loese(verweis id: String) { aendereVerweise { $0.removeAll { $0.id == id } } }
+
+    /// „Neu verknüpfen“: an derselben Stelle, mit neuer Kennung – nach „Widerrufen“ gilt so wieder der alte Stand.
+    mutating func ersetze(verweis id: String, durch neu: KanbanVerweis) {
+        aendereVerweise { liste in
+            if let i = liste.firstIndex(where: { $0.id == id }) { liste[i] = neu }
+        }
+    }
+
+    private mutating func aendereVerweise(_ arbeit: (inout [KanbanVerweis]) -> Void) {
+        arbeit(&verweise)
+        for s in spalten.indices {
+            for k in spalten[s].karten.indices { arbeit(&spalten[s].karten[k].verweise) }
         }
     }
 }

@@ -221,7 +221,7 @@ extension Ablage {
     private static func tagsFilter(_ stufe: String, docsize: Bool = false) -> String {
         if stufe == "bild" { return "e.zustand='ok' AND e.kategorie='bild' AND e.vorschau IS NOT NULL" }
         let hatText = docsize ? "EXISTS(SELECT 1 FROM volltext_docsize v WHERE v.id=e.id)" : "EXISTS(SELECT 1 FROM volltext v WHERE v.rowid=e.id)"
-        return "e.zustand='ok' AND e.kategorie NOT IN ('weblink','ordnerExtern') AND \(hatText)"
+        return "e.zustand='ok' AND e.kategorie NOT IN ('weblink','ordnerExtern') AND e.pfad NOT LIKE 'fundus-board://%' AND \(hatText)"
     }
 
     /// Die Warteschlange: Karten (aller Bretter), für die `stufe` noch nie, mit anderer Version oder nach einer Dateiänderung analysiert
