@@ -444,6 +444,7 @@ final class AppModell: ObservableObject {
         SpotlightDienst.gemeinsam.sammlungGeschlossen()
         verlasseKanban()   // vor dem Sichern: danach ist die Datenbank zu
         if bereit { await stoppePflegen(); await sichereBeimBeenden() }
+        geladenesBoard = 0   // bis die neue Leinwand geladen ist, gehört der Inhalt im Speicher zu keiner: nicht sichern, nicht widerrufen
         await kanban.schliesse()
         await beendeSync()
         dbOrt = ort
@@ -524,13 +525,20 @@ final class AppModell: ObservableObject {
     /// Einzel-Writes verloren geht) und das WAL in die .db zurückschreiben.
     func sichereBeimBeenden() async {
         guard let ablage, bereit else { return }
-        if await !ablage.ersetzeInhalt(board: aktivBoard, eintraege: eintraege, ordner: ordnerListe,
-                                       notizen: notizen, verbindungen: verbindungen, rahmen: rahmenListe) {
-            NSLog("FUNDUS: Beim Beenden ließ sich der Stand der Leinwand nicht vollständig speichern.")
-        }
+        await sichereLeinwand()
         await kanban.fertigGespeichert()
         await ablage.checkpoint()
         await beendeSync()   // Sperre löschen, Datenbank schließen: danach liegt nur noch Fundus.db im Ordner
+    }
+
+    /// Schreibt den Stand der GELADENEN Leinwand. Nie nach `aktivBoard`: Während eines Wechsels zeigt das schon auf die Ziel-Leinwand,
+    /// der Inhalt ist aber noch der alte und überschriebe sie. 0 (Bibliothek wird gewechselt) und gelöschte Leinwände: nichts.
+    func sichereLeinwand() async {
+        guard let ablage, bereit, boards.contains(where: { $0.id == geladenesBoard }) else { return }
+        if await !ablage.ersetzeInhalt(board: geladenesBoard, eintraege: eintraege, ordner: ordnerListe,
+                                       notizen: notizen, verbindungen: verbindungen, rahmen: rahmenListe) {
+            NSLog("FUNDUS: Beim Beenden ließ sich der Stand der Leinwand nicht vollständig speichern.")
+        }
     }
 
     // MARK: Sicherung (Backup)
@@ -646,6 +654,7 @@ final class AppModell: ObservableObject {
 
     func loescheLeinwand(_ id: Int) {
         guard let ablage, boards.count > 1 else { return }
+        if id == geladenesBoard { geladenesBoard = 0 }   // beim Beenden nicht in eine verschwindende Leinwand schreiben
         Task {
             let vorschauen = await ablage.loescheBoard(id)
             if let vo = vorschauOrdner {

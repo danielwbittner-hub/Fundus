@@ -33,6 +33,7 @@ enum Selbsttests {
         gruppenLogikZ()                 // Fundus/Debug/SelbsttestsLogikZ.swift
         gruppenDesign()                 // Fundus/Debug/SelbsttestsDesign.swift
         gruppenIntegration()            // Fundus/Debug/SelbsttestsIntegration.swift
+        gruppeSichern()                 // Fundus/Debug/SelbsttestsSichern.swift
     }
 
     // MARK: Lauf
