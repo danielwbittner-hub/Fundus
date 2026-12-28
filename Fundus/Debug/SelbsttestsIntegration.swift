@@ -18,6 +18,7 @@ extension Selbsttests {
         gruppeBetrachter()              // Betrachter-Geometrie gegen die App: Fundus/Debug/SelbsttestsBetrachter.swift
         gruppeNachbessernR2()           // Nachbesserung 1.3, Runde 2: Fundus/Debug/SelbsttestsNachbessernR2.swift
         gruppeKanban()                  // Kanban-Boards: Fundus/Debug/SelbsttestsKanban.swift
+        gruppeVerknuepfungen()          // Dateikarten wiederfinden: Fundus/Debug/SelbsttestsVerknuepfungen.swift
     }
 }
 #endif

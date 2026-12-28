@@ -371,8 +371,9 @@ actor Ablage {
         db.schreibe("UPDATE eintrag SET zustand=? WHERE id=?", [.text(zustand), .ganz(id)])
     }
 
+    /// Verwirft das Lesezeichen: Es gehört zur Datei am bisherigen Pfad und zöge die Karte später stumm dorthin zurück.
     func aktualisierePfad(_ id: Int, pfad: String) {
-        db.schreibe("UPDATE eintrag SET pfad=?,name=?,zustand='ok' WHERE id=?",
+        db.schreibe("UPDATE eintrag SET pfad=?,name=?,zustand='ok',lesezeichen=NULL WHERE id=?",
                     [.text(pfad), .text((pfad as NSString).lastPathComponent), .ganz(id)])
     }
 

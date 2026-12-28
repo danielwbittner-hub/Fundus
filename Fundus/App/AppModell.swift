@@ -1937,10 +1937,15 @@ final class AppModell: ObservableObject {
             eintraege[idx].pfad = url.path
             eintraege[idx].name = url.lastPathComponent
             eintraege[idx].zustand = "ok"
+            eintraege[idx].lesezeichen = nil   // gehört zur bisherigen Datei
         }
+        var neu = e
+        neu.pfad = url.path
+        neu.lesezeichen = nil
         let ocr = ocrAktiv
         Task {
             await ablage.aktualisierePfad(e.id, pfad: url.path)
+            erzeugeLesezeichen(neu)
             if let aktualisiert = eintraege.first(where: { $0.id == e.id }) { anreichern(aktualisiert, ocr: ocr) }
         }
     }
@@ -2022,10 +2027,16 @@ final class AppModell: ObservableObject {
             let fm = FileManager.default
             var zustaende: [(Int, String)] = []
             var heilungen: [(Int, URL)] = []
+            var erneuert: [(id: Int, pfad: String, lz: String)] = []
             var zeiten: [Int: Double] = [:]   // Änderungszeit der Datei, nur lesend (Aktivität „Zuletzt geändert“)
             for e in zuPruefen {
                 if fm.fileExists(atPath: e.pfad) {
                     if e.zustand != "ok" { zustaende.append((e.id, "ok")) }
+                    // Beim Speichern ersetzen Apps oft die Datei: Das alte Lesezeichen fände sie nach dem nächsten Umbenennen nicht mehr.
+                    if let lz = e.lz, !Lesezeichen.istAktuell(lz, fuer: e.pfad),
+                       let neu = Lesezeichen.erzeuge(URL(fileURLWithPath: e.pfad)) {
+                        erneuert.append((e.id, e.pfad, neu))
+                    }
                     if let d = (try? fm.attributesOfItem(atPath: e.pfad))?[.modificationDate] as? Date {
                         zeiten[e.id] = d.timeIntervalSince1970
                         if zeiten.count >= 200 {   // Päckchen: kurze Schreibvorgänge, dazwischen Luft für den Rest
@@ -2035,17 +2046,19 @@ final class AppModell: ObservableObject {
                     }
                     continue
                 }
-                // Datei fehlt am alten Pfad → über das Lesezeichen am neuen Ort suchen.
-                // Nur heilen, wenn das Bookmark frisch ist ODER der Dateiname passt –
-                // sonst könnte ein veraltetes Bookmark stumm auf die FALSCHE Datei zeigen.
-                if let lz = e.lz, let r = Lesezeichen.aufloese(lz), fm.fileExists(atPath: r.url.path),
-                   (!r.veraltet || r.url.lastPathComponent == (e.pfad as NSString).lastPathComponent) {
+                // Datei fehlt am alten Pfad → über das Lesezeichen am neuen Ort suchen (verschoben, umbenannt).
+                // „veraltet“ ist nach jedem Umbenennen wahr und sagt nichts über die Datei. In den Papierkorb nicht folgen, und
+                // nur einem Lesezeichen, das unter dem Namen der Karte angelegt wurde: In Altbeständen zeigt es nach
+                // „Neu verknüpfen“ noch auf die vorherige Datei.
+                if let lz = e.lz, Lesezeichen.name(lz)?.caseInsensitiveCompare((e.pfad as NSString).lastPathComponent) == .orderedSame,
+                   let r = Lesezeichen.aufloese(lz), fm.fileExists(atPath: r.url.path), !r.url.path.contains("/.Trash") {
                     heilungen.append((e.id, r.url))
                 } else if e.zustand != "defekt" {
                     zustaende.append((e.id, "defekt"))
                 }
             }
             await self.trageZeitenNach(zeiten)
+            await self.uebernehmeErneuerte(erneuert)
             await self.sam.aktualisiere()   // Aktivität („Zuletzt geändert“) hängt an den eben nachgetragenen Zeiten
             await self.sam.ladeVersionen()   // Datumswerte sind jetzt nachgetragen
             guard !zustaende.isEmpty || !heilungen.isEmpty else { return }
@@ -2060,11 +2073,7 @@ final class AppModell: ObservableObject {
 
     private func wendeHeilungAn(_ heilungen: [(Int, URL)], zustaende: [(Int, String)]) async {
         for (id, url) in heilungen {
-            if let e = eintraege.first(where: { $0.id == id }) {
-                neuVerknuepfe(e, mit: url)              // Pfad/Name aktualisieren, neu indizieren
-                if let i = eintraege.firstIndex(where: { $0.id == id }) { eintraege[i].lesezeichen = nil }
-                if let aktualisiert = eintraege.first(where: { $0.id == id }) { erzeugeLesezeichen(aktualisiert) }
-            }
+            if let e = eintraege.first(where: { $0.id == id }) { neuVerknuepfe(e, mit: url) }
         }
         for (id, soll) in zustaende {
             if let idx = eintraege.firstIndex(where: { $0.id == id }) { eintraege[idx].zustand = soll }
@@ -2087,6 +2096,11 @@ final class AppModell: ObservableObject {
     private func speichereLesezeichen(_ id: Int, _ base64: String) {
         if let i = eintraege.firstIndex(where: { $0.id == id }) { eintraege[i].lesezeichen = base64 }
         Task { await ablage?.setzeLesezeichen(id, base64) }
+    }
+
+    /// Nur, wenn die Karte noch den geprüften Pfad hat – sonst träfe es eine inzwischen neu verknüpfte Datei.
+    private func uebernehmeErneuerte(_ liste: [(id: Int, pfad: String, lz: String)]) {
+        for n in liste where eintraege.contains(where: { $0.id == n.id && $0.pfad == n.pfad }) { speichereLesezeichen(n.id, n.lz) }
     }
 
     /// Alle Datei-/Ordner-Karten ohne Lesezeichen absichern (für Alt-Bestände).
