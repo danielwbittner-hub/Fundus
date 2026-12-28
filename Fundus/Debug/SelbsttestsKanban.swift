@@ -150,6 +150,7 @@ extension Selbsttests {
         gruppeKanbanOrdner()
         gruppeKanbanUebersicht()
         gruppeKanbanLeinwand()
+        gruppeKanbanAktionen()   // Fundus/Debug/SelbsttestsKanbanAktionen.swift
         registriereBeideModi("Kanban/Speicher: Laden legt nichts an; Board kommt genau so zurück, auch nach Verschieben, Spalte löschen und Board löschen") {
             await basisTestordner("kanban-speicher") { ordner in
                 let url = ordner.appendingPathComponent("Fundus.db")

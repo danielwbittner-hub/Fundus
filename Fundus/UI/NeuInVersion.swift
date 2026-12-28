@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// „Neu in FUNDUS 1.3“: eine kurze Seite, die ein Nutzer, der FUNDUS schon kennt, nach dem Update genau einmal sieht (Merker
+/// „Neu in FUNDUS 1.4“: eine kurze Seite, die ein Nutzer, der FUNDUS schon kennt, nach dem Update genau einmal sieht (Merker
 /// `neuInVersionGesehen` in den Einstellungen; neu installierte Apps setzen ihn beim ersten Start gleich). Sie sperrt nichts: Sie erscheint erst,
-/// wenn eine Sammlung offen ist und kein anderes Sheet im Weg steht, und lässt sich jederzeit über Hilfe → „Neu in FUNDUS 1.3“ wieder öffnen.
+/// wenn eine Sammlung offen ist und kein anderes Sheet im Weg steht, und lässt sich jederzeit über Hilfe → „Neu in FUNDUS 1.4“ wieder öffnen.
 /// Eine neue Version bekommt eine neue `seite` und neue Punkte.
 enum NeuInVersion {
-    static let seite = "1.3"
+    static let seite = "1.4"
     static let schluessel = "neuInVersionGesehen"
 
     /// Soll die Seite jetzt erscheinen? Ja, solange der gemerkte Stand nicht die aktuelle Seite ist.
@@ -35,22 +35,23 @@ enum NeuInVersion {
     }
 
     static let neu: [Punkt] = [
-        Punkt(symbol: "circle.lefthalf.filled", titel: "Neue Oberfläche",
-              text: "Ruhige Arbeitsfläche in Hell und Dunkel, Werkzeug-Dock unten, einklappbare Seitenleiste (⌃⌘S)."),
-        Punkt(symbol: "tray.full", titel: "Sammlungen, Aktivität und Versionen",
-              text: "Regeln wie „Schlagwort kunde, länger als ein Jahr unberührt“ sammeln Karten über alle Leinwände; dazu Aktivität "
-                  + "und Fassungen wie v1, v2, final (⌘1 bis ⌘3)."),
-        Punkt(symbol: "play.rectangle", titel: "Präsentation",
-              text: "Die Bereiche einer Leinwand als Folien im Vollbild: Ansicht → Präsentation starten (⌘⌥P). Mit „?“ zeigt sie ihre Tasten."),
-        Punkt(symbol: "square.and.arrow.up", titel: "HTML-Paket zum Weitergeben",
-              text: "Eine Leinwand als Ordner mit einem Betrachter, der in jedem Browser läuft, auch ohne FUNDUS: Datei → Exportieren → Als HTML-Paket."),
-        Punkt(symbol: "externaldrive", titel: "Sync-Schutz",
-              text: "FUNDUS warnt bei Konfliktkopien und bei einer Bibliothek, die auf einem anderen Mac offen ist. "
-                  + "Öffne sie nie auf zwei Macs zugleich; beide brauchen FUNDUS \(seite). Die Sperrdatei nennt nur den Computernamen, keinen Kontonamen.",
+        Punkt(symbol: "rectangle.split.3x1", titel: "Kanban-Boards",
+              text: "Spalten und Karten mit Labels, Fälligkeit und Archiv, offline in deiner Bibliothek. Neues Board: das Plus neben den Reitern."),
+        Punkt(symbol: "folder", titel: "Ordner und Dateien am Board",
+              text: "Projektordner und Dateien an ein Board oder eine Karte hängen. FUNDUS ändert an den Dateien nichts."),
+        Punkt(symbol: "rectangle.on.rectangle", titel: "Von der Leinwand aufs Board",
+              text: "Rechtsklick auf Datei, Zettel oder Mappe → „Auf Board setzen“. Über das Dock legst du ein Board auch als Objekt auf die Leinwand."),
+        Punkt(symbol: "square.and.arrow.up", titel: "Stand weitergeben",
+              text: "Im Board oben rechts „…“: die Übersicht als Text kopieren oder die Termine als Kalenderdatei sichern."),
+        Punkt(symbol: "link", titel: "Umbenannte Dateien",
+              text: "Karten finden Dateien wieder, die du im Finder umbenannt hast."),
+        Punkt(symbol: "externaldrive", titel: "Zwei Macs: beide aktualisieren",
+              text: "Öffne eine Bibliothek nie auf zwei Macs zugleich; beide brauchen FUNDUS \(seite). "
+                  + "Ältere Fassungen zeigen ein Board auf der Leinwand als defekte Dateikarte (dort nicht „Reparieren“).",
               ziel: .sync),
     ]
 
-    /// Neu, aber vom Nutzer erst einzuschalten (Standard AUS, rechnet und speichert nur auf diesem Mac).
+    /// Seit 1.3, vom Nutzer erst einzuschalten (Standard AUS, rechnet und speichert nur auf diesem Mac).
     static let optIn: [Punkt] = [
         Punkt(symbol: "brain.head.profile", titel: "Bedeutungssuche und Vorschläge",
               text: "Findet Karten mit ähnlicher Bedeutung und schlägt Schlagworte und Kurzbeschreibungen vor. Rechnet nur auf diesem Mac.",
@@ -61,18 +62,18 @@ enum NeuInVersion {
     ]
 }
 
-/// Das Sheet „Neu in FUNDUS 1.3“ (Wurzel, `app.zeigeNeu`).
+/// Das Sheet „Neu in FUNDUS 1.4“ (Wurzel, `app.zeigeNeu`).
 struct NeuInVersionSheet: View {
     @EnvironmentObject var app: AppModell
     @Environment(\.openSettings) private var oeffneEinstellungen
 
     var body: some View {
         SheetRahmen(symbol: "sparkles", titel: "Neu in FUNDUS \(NeuInVersion.seite)",
-                    untertitel: "Das Wichtigste in Kürze. Zwei Funktionen sind noch ausgeschaltet.",
+                    untertitel: "Das Wichtigste in Kürze.",
                     maxHoehe: SheetHoehe.inhalt(fenster: app.leinwandGroesse, hoechstens: 640)) {
             VStack(alignment: .leading, spacing: Design.abstand.l) {
                 ForEach(NeuInVersion.neu) { zeile($0) }
-                AbschnittsKopf(titel: "Neu, aber zunächst ausgeschaltet").padding(.top, Design.abstand.xs)
+                AbschnittsKopf(titel: "Ausgeschaltet, bis du sie einschaltest").padding(.top, Design.abstand.xs)
                 ForEach(NeuInVersion.optIn) { zeile($0) }
             }
         } fuss: {

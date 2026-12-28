@@ -74,7 +74,7 @@ final class AppModell: ObservableObject {
     @Published var zeigeKuerzel = false               // Tastaturbefehl-Übersicht
     @Published var zeigeHilfe = false                 // Hilfe/Anleitung (Menü „Hilfe")
     @Published var zeigeHaftung = false               // Haftungsausschluss beim ersten Start
-    @Published var zeigeNeu = false                   // „Neu in FUNDUS 1.3“ (einmalig nach dem Update, danach im Hilfe-Menü)
+    @Published var zeigeNeu = false                   // „Neu in FUNDUS 1.4“ (einmalig nach dem Update, danach im Hilfe-Menü)
     @Published var einstellungenZiel: String?         // Gruppe, zu der das Einstellungsfenster beim Öffnen scrollt (`EinstellungenView` leert es)
     @Published var zeigeReparatur = false             // Panel für defekte Verknüpfungen
     @Published var zeigeGesundheit = false            // Gesundheits-Check (Dubletten, tote Links, fehlende Dateien)
@@ -1551,7 +1551,7 @@ final class AppModell: ObservableObject {
         for e in eintraege where !istVerborgen(e) {
             if rect.intersects(CGRect(x: e.x, y: e.y, width: e.breite, height: e.hoehe)) { treffer.insert(.karte(e.id)) }
         }
-        for n in notizen {
+        for n in notizen where !istVerborgenN(n) {
             if rect.intersects(CGRect(x: n.x, y: n.y, width: n.breite, height: n.hoehe)) { treffer.insert(.notiz(n.id)) }
         }
         for o in ordnerListe {

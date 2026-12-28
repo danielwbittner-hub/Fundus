@@ -91,7 +91,7 @@ struct EinstellungenView: View {
                 }
                 .padding(Design.abstand.xl)
             }
-            .onChange(of: app.einstellungenZiel) { _, ziel in springe(zu: ziel, proxy) }   // Fenster schon offen („Neu in FUNDUS 1.3“, Sprung zu einer Gruppe)
+            .onChange(of: app.einstellungenZiel) { _, ziel in springe(zu: ziel, proxy) }   // Fenster schon offen („Neu in FUNDUS 1.4“, Sprung zu einer Gruppe)
             .task { try? await Task.sleep(nanoseconds: 300_000_000); springe(zu: app.einstellungenZiel, proxy) }   // Fenster frisch geöffnet: erst nach dem Layout
         }
         .frame(width: 560, height: 640)

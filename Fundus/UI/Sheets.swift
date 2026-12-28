@@ -319,6 +319,12 @@ struct HilfeAnsicht: View {
                 hilfe("square.stack.3d.up", "Mehrere Leinwände",
                       "Oben links je Leinwand ein Reiter; „+“ legt eine neue an. Doppelklick "
                     + "benennt um, das Kontextmenü dupliziert oder löscht.")
+                hilfe("rectangle.split.3x1", "Kanban-Boards",
+                      "Das „+“ neben den Reitern legt auch ein Board an, auf Wunsch gleich mit Projektordner. Karten zieht man zwischen "
+                    + "den Spalten; ihr Kontextmenü setzt Fälligkeit und Labels oder dupliziert sie. Ordner und Dateien lassen sich an "
+                    + "Board oder Karte hängen. „Auf Board setzen“ im Kontextmenü der Leinwand macht aus Dateien, Zetteln und Mappen "
+                    + "Karten, und über das Dock liegt ein Board auch auf der Leinwand. Im Board oben rechts „…“: duplizieren, "
+                    + "Übersicht als Text kopieren, Termine als Kalenderdatei sichern.")
                 hilfe("map", "Übersicht & Export",
                       "Die Mini-Karte unten rechts zeigt alle Objekte und den sichtbaren "
                     + "Ausschnitt – Klick/Ziehen schwenkt. Über das Menü „Mehr“ (⋯ oben rechts) "
@@ -357,7 +363,7 @@ struct HilfeAnsicht: View {
     }
 }
 
-/// Eine Zeile mit Symbol-Kachel, Titel und Text für Hilfe und „Neu in FUNDUS 1.3“; `zusatz` (z. B. ein Knopf) steht unter dem Text.
+/// Eine Zeile mit Symbol-Kachel, Titel und Text für Hilfe und „Neu in FUNDUS 1.4“; `zusatz` (z. B. ein Knopf) steht unter dem Text.
 struct InfoZeile<Zusatz: View>: View {
     let symbol: String
     let titel: String

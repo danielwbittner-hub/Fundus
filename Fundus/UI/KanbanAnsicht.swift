@@ -91,13 +91,15 @@ struct KanbanAnsicht: View {
             let archiviert = board.spalten.flatMap(\.karten).filter(\.archiviert).count
             IconKnopf(symbol: "archivebox", titel: "Archiv (\(archiviert))", aktiv: archivOffen) { archivOffen.toggle() }
                 .popover(isPresented: $archivOffen, arrowEdge: .bottom) { KanbanArchiv(kanban: kanban) }
+            MenueKnopf(symbol: "ellipsis", titel: "Board „\(board.name)“") { KanbanBoardAktionen(app: app, board: board) }
         }
     }
 
     private func filter(_ board: KanbanBoard) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "line.3.horizontal.decrease").font(.system(size: 11, weight: .semibold)).foregroundStyle(Design.text.sekundaer)
-            TextField("Filtern …", text: $kanban.filterText).textFieldStyle(.plain).font(Design.schrift.text).frame(width: 150)
+            TextField("Filtern …", text: $kanban.filterText).textFieldStyle(.plain).font(Design.schrift.text)
+                .frame(minWidth: 60, idealWidth: 150, maxWidth: 150)   // im schmalen Fenster gibt das Feld nach, bevor der Name gekürzt wird
                 .onExitCommand { kanban.filterText = "" }
             if !board.labels.isEmpty {
                 Menu {
@@ -290,6 +292,7 @@ private struct KanbanSpaltenAnsicht: View {
                         Button(s.name) { kanban.aendere { $0.verschiebe(karte: k.id, nach: s.id, vor: s.karten.first?.id) } }
                     }
                 }
+                KanbanKartenAktionen(kanban: kanban, board: board, karte: k)
                 Divider()
                 Button("Archivieren") { kanban.aendere { $0.aendere(karte: k.id) { $0.archiviert = true } } }
                 Button("Löschen", role: .destructive) { kanban.aendere { $0.entferne(karte: k.id) } }

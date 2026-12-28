@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Anbindung von „Neu in FUNDUS 1.3“ (`NeuInVersion`, `NeuInVersionSheet`): einmaliger Hinweis nach dem Update, danach nur noch über das Hilfe-Menü.
+/// Anbindung von „Neu in FUNDUS 1.4“ (`NeuInVersion`, `NeuInVersionSheet`): einmaliger Hinweis nach dem Update, danach nur noch über das Hilfe-Menü.
 extension AppModell {
 
-    /// Zeigt die Seite genau einmal, wenn FUNDUS 1.3 zum ersten Mal mit einer offenen Sammlung läuft: nach einer Atempause und nur, wenn nichts
+    /// Zeigt die Seite genau einmal, wenn FUNDUS 1.4 zum ersten Mal mit einer offenen Sammlung läuft: nach einer Atempause und nur, wenn nichts
     /// anderes darüberliegt (sonst beim nächsten Start; nichts wird dann als gesehen gemerkt). Wird bei jedem Öffnen einer Sammlung gerufen.
     /// Die Parameter gibt es für die Selbsttests (eigene Einstellungen, keine Wartezeit, Werkbank aus); die App ruft sie ohne.
     func zeigeNeuFallsFaellig(einstellungen d: UserDefaults = .standard, wartezeit: UInt64 = 1_500_000_000, werkbank: Bool? = nil) async {

@@ -142,7 +142,7 @@ extension Selbsttests {
             // Höhe der Sheet-Inhalte folgt dem Fenster: nie unter 260, nie über dem Höchstwert.
             let h = [(CGSize(width: 900, height: 600), 560.0, 370.0), (CGSize(width: 2560, height: 1440), 560.0, 560.0), (.zero, 560.0, 260.0), (CGSize(width: 900, height: 600), 300.0, 300.0)]
             for (g, hoechst, soll) in h where abs(SheetHoehe.inhalt(fenster: g, hoechstens: hoechst) - soll) > 0.5 { f.append("SheetHoehe \(Int(g.height)) → \(SheetHoehe.inhalt(fenster: g, hoechstens: hoechst)) statt \(soll)") }
-            for p in NeuInVersion.neu + NeuInVersion.optIn where p.text.contains("Gespeicherte Abfragen") { f.append("„Gespeicherte Abfragen“ steht noch in „Neu in 1.3“") }
+            for p in NeuInVersion.neu + NeuInVersion.optIn where p.text.contains("Gespeicherte Abfragen") { f.append("„Gespeicherte Abfragen“ steht noch in „Neu in 1.4“") }
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
     }

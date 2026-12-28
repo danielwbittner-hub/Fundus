@@ -4,7 +4,8 @@ import SwiftUI
 /// Jede Änderung läuft durch `aendere`: Widerrufen-Schritt anlegen, anwenden, speichern.
 @MainActor
 final class KanbanModell: ObservableObject {
-    @Published private(set) var boards: [KanbanBoard] = []
+    @Published private(set) var boards: [KanbanBoard] = [] { didSet { liste.uebernimm(boards) } }
+    let liste = KanbanBoardListe()
     /// Das gezeigte Board; ihm gelten Widerrufen, Filter und die offene Karte. nil = es ist eine Leinwand zu sehen.
     @Published private(set) var aktiv: String?
     @Published var offeneKarte: String?
@@ -24,7 +25,7 @@ final class KanbanModell: ObservableObject {
     @Published var ablageZiel: KanbanAblage?
     /// Höchstens eine Prüfung je Verknüpfung: Ein hängendes Netzlaufwerk soll nicht Thread um Thread belegen.
     private var prueft: Set<String> = []
-    private var oeffnung = 0   // Ergebnisse aus einer inzwischen geschlossenen Bibliothek verwerfen
+    private(set) var oeffnung = 0   // Ergebnisse aus einer inzwischen geschlossenen Bibliothek verwerfen
     /// Eigene Schlange statt `Task`: Blockierendes Lesen darf weder Oberfläche noch Speichern aufhalten.
     /// shortcut: hängen acht Prüfungen an toten Laufwerken, warten die übrigen; dann je Laufwerk eine eigene Schlange.
     private static let schlange: OperationQueue = {
@@ -107,6 +108,16 @@ final class KanbanModell: ObservableObject {
         boards.append(board)
         speichere(board.id)
         return board.id
+    }
+
+    /// Ganzes Board noch einmal („… Kopie“). Wie das Anlegen kein Widerrufen-Schritt.
+    @discardableResult
+    func dupliziere(board id: String) -> String? {
+        guard let board = boards.first(where: { $0.id == id }) else { return nil }
+        let neu = board.kopie(name: board.name + " Kopie")
+        boards.append(neu)
+        speichere(neu.id)
+        return neu.id
     }
 
     func benenne(board id: String, _ name: String) {
@@ -215,5 +226,18 @@ final class KanbanModell: ObservableObject {
     private func aktualisiereFlags() {
         kannUndo = !undoStapel.isEmpty
         kannRedo = !redoStapel.isEmpty
+    }
+}
+
+/// Nur Namen und Reihenfolge der Boards. Die Menüs an jeder Leinwand-Karte hören darauf statt auf jede Änderung in einem Board –
+/// ohne eigenes Beobachten bliebe ihre Liste auf dem Stand, den sie beim Bau der Karte hatte.
+@MainActor
+final class KanbanBoardListe: ObservableObject {
+    struct Zeile: Identifiable, Equatable { let id: String; let name: String; let leer: Bool }
+    @Published private(set) var zeilen: [Zeile] = []
+
+    func uebernimm(_ boards: [KanbanBoard]) {
+        let neu = boards.map { Zeile(id: $0.id, name: $0.name, leer: $0.spalten.isEmpty) }
+        if neu != zeilen { zeilen = neu }
     }
 }

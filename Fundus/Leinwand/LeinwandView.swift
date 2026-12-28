@@ -731,12 +731,14 @@ struct KarteAnsicht: View, Equatable {
             }
             Button("Link bearbeiten…") { app.starteLinkBearbeiten(e.id) }
             Button("Vorschau neu laden") { app.ladeLinkVorschauNeu(e.id) }
+            AufBoardMenue(app: app, element: .karte(e.id))
             Divider()
             Button("Entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
         } else if e.istOrdnerRef {
             Button("Im Finder öffnen") { app.oeffne(e) }
             Button("Inhalt neu einlesen") { app.neuIndiziere(e.id); Task { await ladeOrdnerInhalt() } }
             pfadMenue
+            AufBoardMenue(app: app, element: .karte(e.id))
             Divider()
             Button("Von der Pinnwand entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
         } else {
@@ -744,6 +746,7 @@ struct KarteAnsicht: View, Equatable {
             Button("Im Finder anzeigen") { app.zeigeImFinder(e) }
             Button("Öffnen mit…") { app.oeffneMit(e) }
             pfadMenue
+            AufBoardMenue(app: app, element: .karte(e.id))
             Divider()
             Button("Neu verknüpfen…") {
                 if let url = Dateiauswahl.datei() { app.neuVerknuepfe(e, mit: url) }
@@ -896,6 +899,7 @@ struct OrdnerAnsicht: View, Equatable {
                 Button(o.eingeklappt ? "Ausklappen" : "Einklappen") { app.klappeOrdner(o.id) }
                 Button("Umbenennen") { starteBearbeiten() }
                 Button("Inhalt als Gitter anordnen") { app.ordneMappeAlsRaster(o.id) }
+                AufBoardMenue(app: app, element: .ordner(o.id))
                 Divider()
                 Button("Mappe auflösen", role: .destructive) { app.frageLoeschen(.ordner(o.id)) }
             }
@@ -1369,6 +1373,7 @@ struct NotizAnsicht: View, Equatable {
 
     @ViewBuilder private var menue: some View {
         Button("Bearbeiten") { starte() }
+        AufBoardMenue(app: app, element: .notiz(n.id))
         Divider()
         Button("Textfeld löschen", role: .destructive) { app.frageLoeschen(.notiz(n.id)) }
     }

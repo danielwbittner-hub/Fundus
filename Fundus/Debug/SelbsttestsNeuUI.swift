@@ -3,16 +3,16 @@ import AppKit
 import SwiftUI
 import Foundation
 
-/// Selbsttests von Paket U9: „Neu in FUNDUS 1.3“ (einmalig, ohne Wirkung in der Werkbank), Hilfe und Kürzel-Übersicht (Kollisionen, Größe in
+/// Selbsttests von Paket U9: „Neu in FUNDUS 1.4“ (einmalig, ohne Wirkung in der Werkbank), Hilfe und Kürzel-Übersicht (Kollisionen, Größe in
 /// beiden Erscheinungen) und die Version. Angemeldet in `gruppenIntegration()`. Kein Test schreibt den Merker in die echten Einstellungen.
 extension Selbsttests {
     static func gruppeNeuUI() {
-        registriere("Neu in 1.3: fällig genau einmal (Merker je Version), neue Installation bekommt sie nie, die Werkbank zeigt sie nie ungefragt") {
+        registriere("Neu in 1.4: fällig genau einmal (Merker je Version), neue Installation bekommt sie nie, die Werkbank zeigt sie nie ungefragt") {
             var f: [String] = []
-            for (gesehen, soll) in [(nil, true), ("1.2", true), ("", true), (NeuInVersion.seite, false)] as [(String?, Bool)] {
+            for (gesehen, soll) in [(nil, true), ("1.3", true), ("", true), (NeuInVersion.seite, false)] as [(String?, Bool)] {
                 if NeuInVersion.faellig(gesehen: gesehen) != soll { f.append("faellig(\(gesehen ?? "nil")) ≠ \(soll)") }
             }
-            if NeuInVersion.seite != "1.3" { f.append("Seite „\(NeuInVersion.seite)“ passt nicht zur Version 1.3") }
+            if NeuInVersion.seite != "1.4" { f.append("Seite „\(NeuInVersion.seite)“ passt nicht zur Version 1.4") }
             let ergebnis: String? = await basisTestordner("neu") { @MainActor ordner in
                 let suite = ordner.appendingPathComponent("einstellungen").path
                 guard let ein = UserDefaults(suiteName: suite) else { return "Einstellungen nicht angelegt" }
@@ -55,7 +55,7 @@ extension Selbsttests {
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
 
-        registriere("Neu in 1.3: Punkte vollständig – Titel eindeutig, Symbole vorhanden, Opt-ins mit Sprung in die Einstellungen und dem Hinweis „nur auf diesem Mac“") {
+        registriere("Neu in 1.4: Punkte vollständig – Titel eindeutig, Symbole vorhanden, Opt-ins mit Sprung in die Einstellungen und dem Hinweis „nur auf diesem Mac“") {
             var f: [String] = []
             let alle = NeuInVersion.neu + NeuInVersion.optIn
             if Set(alle.map(\.titel)).count != alle.count { f.append("Titel doppelt") }
@@ -70,7 +70,7 @@ extension Selbsttests {
             }
             if NeuInVersion.optIn.map(\.ziel) != [.intelligenz, .spotlight] { f.append("Opt-ins zeigen auf \(NeuInVersion.optIn.map { $0.ziel?.rawValue ?? "-" })") }
             if NeuInVersion.neu.first(where: { $0.ziel == .sync }) == nil { f.append("Sync-Schutz ohne Sprung zu „Sync & Sicherung“") }
-            if !NeuInVersion.neu.map(\.text).joined(separator: " ").contains("beide brauchen FUNDUS 1.3") { f.append("Sync-Hinweis „beide Macs brauchen 1.3“ fehlt") }
+            if !NeuInVersion.neu.map(\.text).joined(separator: " ").contains("beide brauchen FUNDUS 1.4") { f.append("Sync-Hinweis „beide Macs brauchen 1.4“ fehlt") }
             if NeuInVersion.Ziel.allCases.map(\.rawValue).sorted() != ["intelligenz", "spotlight", "sync"] { f.append("Ziele geändert: Gruppen-IDs der Einstellungen mitziehen") }
             for z in NeuInVersion.Ziel.allCases where z.titel.isEmpty { f.append("Ziel \(z.rawValue) ohne Titel") }
             return f.isEmpty ? nil : f.joined(separator: "; ")
@@ -111,7 +111,7 @@ extension Selbsttests {
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
 
-        registriere("Hilfe, Kürzel-Übersicht und „Neu in 1.3“: Größe in Hell und Dunkel (Sheet passt in ein Fenster von 900 × 600, nichts läuft über die Breite)") {
+        registriere("Hilfe, Kürzel-Übersicht und „Neu in 1.4“: Größe in Hell und Dunkel (Sheet passt in ein Fenster von 900 × 600, nichts läuft über die Breite)") {
             let app = kontext.app
             let kuerzel = Tastenkuerzel()
             var f: [String] = []
@@ -129,7 +129,7 @@ extension Selbsttests {
                     if g.height < 200 { f.append("\(name) \(modus): nur \(Int(g.height)) pt hoch") }
                 }
             }
-            miss("Neu in 1.3", NeuInVersionSheet(), breite: 560, hoechstens: 580)
+            miss("Neu in 1.4", NeuInVersionSheet(), breite: 560, hoechstens: 580)
             miss("Hilfe", HilfeAnsicht(), breite: 560, hoechstens: 580)
             miss("Kürzel", KuerzelUebersicht(), breite: 460, hoechstens: 580)
             return f.isEmpty ? nil : f.joined(separator: "; ")
@@ -163,13 +163,13 @@ extension Selbsttests {
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
 
-        registriere("Version: App meldet 1.3.1 (Build 6), wie in project.yml") {
+        registriere("Version: App meldet 1.4 (Build 7), wie in project.yml") {
             let info = Bundle.main.infoDictionary ?? [:]
             let kurz = info["CFBundleShortVersionString"] as? String, build = info["CFBundleVersion"] as? String
             var f: [String] = []
-            if kurz != "1.3.1" { f.append("CFBundleShortVersionString „\(kurz ?? "nil")“ statt 1.3.1") }
-            if build != "6" { f.append("CFBundleVersion „\(build ?? "nil")“ statt 6") }
-            // 1.3.x behebt nur Fehler, keine neue Seite
+            if kurz != "1.4" { f.append("CFBundleShortVersionString „\(kurz ?? "nil")“ statt 1.4") }
+            if build != "7" { f.append("CFBundleVersion „\(build ?? "nil")“ statt 7") }
+            // die Seite „Neu in …“ gehört zur laufenden Version (1.4.x behält 1.4)
             if kurz?.hasPrefix(NeuInVersion.seite) != true { f.append("Seite „Neu in …“ gehört zu \(NeuInVersion.seite), die App ist \(kurz ?? "nil")") }
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }

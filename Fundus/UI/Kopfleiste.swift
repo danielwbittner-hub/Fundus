@@ -160,6 +160,7 @@ private struct KanbanReiter: View {
             .simultaneousGesture(TapGesture(count: 2).onEnded { starte() })
             .contextMenu {
                 Button("Umbenennen") { starte() }
+                KanbanBoardAktionen(app: app, board: b)
                 Divider()
                 Button("Board löschen …", role: .destructive) { app.kanbanLoeschKandidat = b }
             }

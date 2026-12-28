@@ -47,6 +47,14 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 - Mehrfachauswahl (Rahmen ziehen oder ⇧-Klick) → **Ausrichten, Verteilen, am Raster einrasten, als Gitter anordnen, in eine Mappe fassen**.
 - **Textfelder, farbige Notizzettel**, Verbindungslinien mit **Beschriftung**, Überschriften-Stile.
 
+**Planen (Kanban-Boards)**
+
+- Mehrere Boards, offline in der Bibliothek, als Reiter neben den Leinwänden: Spalten, Karten ziehen, Labels, Fälligkeit, Archiv, Widerrufen.
+- **Ordner und Dateien** an Board oder Karte hängen (auch per Ziehen aus dem Finder), auf Wunsch gleich ein Board mit Projektordner. Fundus ändert an den Dateien nichts.
+- Seitenleiste mit Boards, „Fällig“ und verknüpften Ordnern; ⌘K findet auch die Karten aller Boards.
+- Ein Board lässt sich als Objekt **auf die Leinwand** legen; Karten werden auch dort verschoben.
+- Rechtsklick auf der Leinwand → **Auf Board setzen**; Boards und Karten duplizieren, Übersicht als Text kopieren, Termine als Kalenderdatei (.ics) sichern.
+
 **Verlässlich**
 
 - **Datei-Lesezeichen** heilen verschobene/umbenannte Dateien automatisch.
@@ -209,6 +217,14 @@ Fläche ziehen, Schnellvorschau = **Leertaste** antippen, Fenster auf Bildschirm
 ---
 
 ## Änderungsprotokoll
+
+**1.4**
+
+- Neu: Kanban-Boards mit verknüpften Ordnern und Dateien, auch als Objekt auf der Leinwand (siehe „Planen“).
+- Behoben: Nach dem Umbenennen im Finder galten Dateikarten als defekt.
+- Behoben: Sofortiges Beenden während eines Wechsels konnte eine Leinwand leeren oder in die falsche Bibliothek schreiben.
+- Behoben: Der Auswahlrahmen nahm unsichtbare Zettel aus eingeklappten Mappen mit, auch beim Löschen.
+- Zwei Macs an einer Bibliothek: beide auf 1.4 bringen. 1.3.1 zeigt ein Board auf der Leinwand als defekte Dateikarte (dort nicht „Reparieren“).
 
 **1.3.1**
 

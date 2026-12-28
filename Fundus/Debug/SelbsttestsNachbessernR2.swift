@@ -63,6 +63,20 @@ extension Selbsttests {
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
 
+        registriere("Nachbessern R2: Auswahlrahmen lässt Zettel in eingeklappten Mappen liegen, die Mappe nimmt sie weiter mit") {
+            let app = kontext.app
+            let (mappen, zettel, markiert, gewaehlt) = (app.ordnerListe, app.notizen, app.markierung, app.auswahl)
+            defer { app.ordnerListe = mappen; app.notizen = zettel; app.markierung = markiert; app.auswahl = gewaehlt }
+            app.ordnerListe = [Ordner(id: -40, name: "Zu", x: 90_000, y: 90_000, breite: 200, hoehe: 200, eingeklappt: true, farbe: 0)]
+            app.notizen = [Notiz(id: -41, text: "innen", x: 90_000, y: 90_100, breite: 100, hoehe: 100, groesse: 13, farbe: 0, stil: 0, ordnerID: -40, zettel: true)]
+            app.markiereBereich(CGRect(x: 89_000, y: 89_000, width: 2000, height: 2000))
+            var f: [String] = []
+            if app.markierung != [.ordner(-40)] { f.append("Rahmen markiert \(app.markierung)") }
+            app.verschiebeMarkierung(dx: 10, dy: 0)
+            if app.notizen.first?.x != 90_010 { f.append("Zettel zieht nicht mit der Mappe") }
+            return f.isEmpty ? nil : f.joined(separator: "; ")
+        }
+
         registriere("Nachbessern R2: Sperrdatei enthält keinen Kontonamen") {
             let u = Sperrdatei.Umgebung()
             let text = String(decoding: Sperrdatei.kodiere(Sperrdatei.neu(u, start: Date())), as: UTF8.self)

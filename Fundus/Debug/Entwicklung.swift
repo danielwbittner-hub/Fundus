@@ -339,7 +339,7 @@ enum Entwicklung {
         }
         switch d.string(forKey: "FundusSheet") {
         case "hilfe": app.zeigeHilfe = true
-        case "neu": app.zeigeNeu = true   // „Neu in FUNDUS 1.3“, ohne den Merker der Einstellungen zu berühren
+        case "neu": app.zeigeNeu = true   // „Neu in FUNDUS 1.4“, ohne den Merker der Einstellungen zu berühren
         case "gesundheit":
             app.gesundheit = nil
             app.zeigeGesundheit = true
@@ -355,7 +355,7 @@ enum Entwicklung {
         case nil: break
         case let andere?: warne("Unbekanntes -FundusSheet „\(andere)“ (hilfe|neu|gesundheit|kuerzel|haftung|link|reparatur|sync|leinwandloeschen)")
         }
-        if einstellungenGewuenscht() { app.einstellungenZiel = einstellungenSprung; oeffneEinstellungen() }   // derselbe Weg wie „Neu in FUNDUS 1.3“
+        if einstellungenGewuenscht() { app.einstellungenZiel = einstellungenSprung; oeffneEinstellungen() }   // derselbe Weg wie „Neu in FUNDUS 1.4“
         _ = schalter("FundusOhneGlas")   // meldet ungültige Werte; gelesen wird sie über `ohneGlas`
         if let name = d.string(forKey: "FundusKatalog") { oeffneKatalog(name) }
 
