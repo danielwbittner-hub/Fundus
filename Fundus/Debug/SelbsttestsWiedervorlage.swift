@@ -64,10 +64,11 @@ extension Selbsttests {
                 var erst: Ablage? = try? Ablage(dbURL: pfad)
                 _ = await erst?.fuegeWeblink(adresse: "https://example.com", titel: "Beispiel", x: 10, y: 10)
                 _ = await erst?.fuegeNotiz(board: 1, x: 40, y: 40)
+                _ = await erst?.fuegeRahmen(board: 1, name: "Bereich", x: 0, y: 0, breite: 200, hoehe: 100, farbe: 0, reihenfolge: 0)
                 await erst?.schliesse(); erst = nil
-                // Stand 1.4 nachstellen: Die beiden neuen Spalten gibt es noch nicht.
+                // Stand 1.4 nachstellen: Die drei neuen Spalten gibt es noch nicht.
                 guard let db = try? Datenbank(pfad: pfad.path) else { return "keine Datenbank" }
-                guard db.exec("ALTER TABLE eintrag DROP COLUMN wiedervorlage;"), db.exec("ALTER TABLE board DROP COLUMN kennung;") else { return "1.4-Stand nicht hergestellt" }
+                guard db.exec("ALTER TABLE eintrag DROP COLUMN wiedervorlage;"), db.exec("ALTER TABLE board DROP COLUMN kennung;"), db.exec("ALTER TABLE rahmen DROP COLUMN kennung;") else { return "1.4-Stand nicht hergestellt" }
                 db.schliesse()
                 guard let jetzt = try? Ablage(dbURL: pfad) else { return "öffnet nicht" }
                 var fehler: [String] = []
@@ -80,6 +81,12 @@ extension Selbsttests {
                 }
                 let kennung = await jetzt.leinwandKennung(1)
                 if kennung == nil { fehler.append("Leinwand bekommt keine Link-Kennung") }
+                let bereiche = await jetzt.rahmen(board: 1)
+                if bereiche.map(\.name) != ["Bereich"] { fehler.append("Bereiche nach dem Update: \(bereiche.map(\.name))") }
+                if let r = bereiche.first {
+                    let k = await jetzt.bereichKennung(r.id)
+                    if k == nil { fehler.append("Bereich bekommt keine Link-Kennung") }
+                }
                 await jetzt.schliesse()
                 return fehler.isEmpty ? nil : fehler.joined(separator: " · ")
             }
