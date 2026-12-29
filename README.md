@@ -18,6 +18,8 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 
 <p align="center"><a href="https://github.com/danielwbittner-hub/Fundus/releases/latest"><b>⬇ Neueste Version herunterladen (.dmg)</b></a></p>
 
+<p align="center"><a href="https://dwbkd.de/fundus.html">▶ Imagevideo ansehen (60 Sekunden, auf dwbkd.de)</a></p>
+
 ---
 
 ## Funktionen
