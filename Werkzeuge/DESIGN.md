@@ -16,6 +16,16 @@ Quellen: `Fundus/App/Design.swift` (Werte) · `Fundus/UI/Komponenten.swift` (Bau
 - Tastenkürzel im Fließtext mit ⌘, ⌥, ⇧; Control schreibt man aus („Control-⌘-S“), weil „⌃“ in der Systemschrift wie ein Zirkumflex aussieht.
 - Knopfzeilen (`EinstellungsAktionen`) brechen nie um: kurze Beschriftungen („Ordner wählen …“), Fachbegriffe (WAL, DELETE) nur mit Klartext daneben.
 
+## 0a. Zwei Gestaltungen: „Standard“ und „Schlicht“
+
+Einstellungen → Darstellung → Gestaltung. „Schlicht“ folgt dwbkd.de: Papierweiß bzw. dunkles Grau, Tinte als Akzent, Space Grotesk,
+eckig, feine Linien, kein Glas, keine Schatten. Alles Weitere in dieser Datei beschreibt „Standard“. Damit neue Ansichten beides können:
+
+- Farben nur über `Design.…` (jede liefert je Gestaltung ihren Wert); `Color.white` nur, wo wirklich Weiß gemeint ist.
+- Ecken über `Design.radius.…`, Pillen als `Kapsel()` statt `Capsule()`.
+- Textschrift über `Design.schrift.…`, `Design.font(…)` bzw. `Design.nsFont(…)` (auch beim Messen); nur Symbole nehmen `.system`.
+- Werte, die eine Gestaltung liest, nicht in `static let` zwischenspeichern: Beim Wechsel werden nur die Ansichten neu aufgebaut.
+
 ## 1. Tokens
 
 Alle Farben sind **dynamisch** (`Color.dynamisch(hell:dunkel:)`, `NSColor`-Provider): sie folgen dem Fenster

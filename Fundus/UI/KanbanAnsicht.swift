@@ -116,7 +116,7 @@ struct KanbanAnsicht: View {
             }
         }
         .padding(.horizontal, Design.abstand.m).frame(height: 30)
-        .background(Capsule().fill(Design.hoverFlaeche))
+        .background(Kapsel().fill(Design.hoverFlaeche))
     }
 
     // MARK: Spalten
@@ -486,7 +486,7 @@ struct KanbanDock: View {
                 .disabled(!kanban.kannRedo)
         }
         .padding(Chrome.dockPadding)
-        .paneel(in: Capsule(), dicht: true)
+        .paneel(in: Kapsel(), dicht: true)
         .chromeFlaeche("dock")
     }
 }

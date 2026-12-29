@@ -23,8 +23,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.4"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "1.5"
+    CURRENT_PROJECT_VERSION: "8"
     CODE_SIGN_STYLE: Automatic
     # „Daniel Bittner (Personal Team)" – dieselbe kostenlose Apple-ID wie bei
     # Tafel/KanbanMac. Andere Apple-ID: hier eintragen und xcodegen laufen lassen.
@@ -48,16 +48,21 @@ targets:
         CFBundleName: FUNDUS
         CFBundleDisplayName: FUNDUS
         # Version (sonst setzt XcodeGen die generierte Info.plist auf 1.0).
-        CFBundleShortVersionString: "1.4"
-        CFBundleVersion: "7"
+        CFBundleShortVersionString: "1.5"
+        CFBundleVersion: "8"
         # Deutsch als Haupt-/Entwicklungssprache → Systemmenüs auf Deutsch.
         CFBundleDevelopmentRegion: de
         CFBundleLocalizations: [de, en]
         LSMinimumSystemVersion: "14.0"
-        NSHumanReadableCopyright: "dwbkd"
+        NSAppleEventsUsageDescription: "FUNDUS liest die in Mail markierte Nachricht oder die offene Seite in Safari bzw. Chrome, wenn du die Schnellablage auslöst, und rendert auf Wunsch Seitenvorschauen mit InDesign."
+        NSHumanReadableCopyright: "© 2026 dwbkd · Daniel W. Bittner · GPL-3.0"
         # Rein lokal – kein Netz nötig.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
+        # Links auf Leinwände (fundus://leinwand/…, z. B. aus Things).
+        CFBundleURLTypes:
+          - CFBundleURLName: de.dwbkd.fundus.leinwand
+            CFBundleURLSchemes: ["$(FUNDUS_URL_SCHEMA)"]
         # System-Dienst „An Fundus senden" (Finder-Rechtsklick → Dienste, Dienste-Menü).
         NSServices:
           - NSMenuItem:
@@ -68,9 +73,15 @@ targets:
               - public.file-url
               - public.url
               - public.utf8-plain-text
+    # Ohne dieses Recht darf die notarisierte App (Hardened Runtime) keine anderen Programme ansprechen.
+    entitlements:
+      path: Fundus/Fundus.entitlements
+      properties:
+        com.apple.security.automation.apple-events: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.dwbkd.fundus
+        FUNDUS_URL_SCHEMA: fundus
         PRODUCT_NAME: Fundus
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Ohne Sandbox: Die App referenziert beliebige Dateien per absolutem

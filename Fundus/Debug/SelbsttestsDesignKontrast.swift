@@ -1,5 +1,6 @@
 #if DEBUG
 import SwiftUI
+import CoreText
 import AppKit
 
 /// Selbsttests des Designsystems: dynamische Farben folgen Hell/Dunkel, WCAG-Kontrast der Tokens (Text ≥ 4.5:1, Symbole ≥ 3:1),
@@ -57,16 +58,73 @@ extension Selbsttests {
             return fehler.isEmpty ? nil : fehler.joined(separator: ", ")
         }
 
+        registriere("Design: Gestaltung im laufenden Betrieb umschalten – Fenstergrund folgt, Tasten wirken weiter") {
+            let app = kontext.app
+            @MainActor func warte(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+            let gemerkt = UserDefaults.standard.object(forKey: "gestaltung"), vorher = app.gestaltung, suchtext = app.suchtext
+            var fehler: [String] = []
+            app.verlasseKanban(); app.zeigePalette = false
+            // Ein Zettel in Bearbeitung: Der Neuaufbau darf das Getippte nicht verwerfen.
+            app.neuerZettel(); await warte(1.5)
+            guard case let .notiz(zettel)? = app.auswahl, let feld = app.fensterBezug.fenster?.firstResponder as? NSTextView else { return "kein Zettel in Bearbeitung" }
+            feld.insertText("bleibt", replacementRange: NSRange(location: 0, length: 0)); await warte(0.3)
+            for stil in [Gestaltung.schlicht, .standard] {
+                app.gestaltung = stil
+                await warte(1.2)
+                guard let w = app.fensterBezug.fenster, w.isVisible else { fehler.append("\(stil.titel): Fenster weg"); continue }
+                if w.backgroundColor != Design.leinwandNS { fehler.append("\(stil.titel): Fenstergrund nicht nachgezogen") }
+                let text = app.notizen.first { $0.id == zettel }?.text ?? "–"
+                if text != "bleibt" { fehler.append("\(stil.titel): getippter Text weg („\(text)“)") }
+                // Esc hebt den Filter der Leinwand auf: kommt nur an, wenn die Tastenwacht des neu aufgebauten Fensters hängt.
+                app.suchtext = "probe"
+                NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                 windowNumber: w.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                 isARepeat: false, keyCode: 53).map { NSApp.postEvent($0, atStart: false) }
+                await warte(0.5)
+                if !app.suchtext.isEmpty { fehler.append("\(stil.titel): Esc kommt nicht an (Tastenwacht fehlt)") }
+            }
+            app.loescheNotiz(zettel)
+            app.suchtext = suchtext; app.gestaltung = vorher
+            if let gemerkt { UserDefaults.standard.set(gemerkt, forKey: "gestaltung") } else { UserDefaults.standard.removeObject(forKey: "gestaltung") }
+            return fehler.isEmpty ? nil : fehler.joined(separator: "; ")
+        }
+
+        registriere("Design: Gestaltung „Schlicht“ – Farben der Website, eckig, Space Grotesk aus dem App-Bündel") {
+            let zuvor = Design.stil
+            defer { Design.stil = zuvor }
+            var fehler: [String] = []
+            Design.stil = .schlicht
+            for (name, farbe, hell, dunkel) in [("leinwand", Design.leinwand, "#F5F4F0", "#272627"), ("akzent", Design.akzent, "#231F20", "#ECEBE7")] {
+                for (aussehen, soll) in [(NSAppearance.Name.aqua, hell), (.darkAqua, dunkel)] where hexUnter(aussehen, farbe) != soll {
+                    fehler.append("\(name) unter \(aussehen.rawValue): \(hexUnter(aussehen, farbe))")
+                }
+            }
+            let r = CGRect(x: 0, y: 0, width: 40, height: 20)
+            if Design.radius.karte != 0 || Kapsel().path(in: r).contains(CGPoint(x: 1, y: 1)) == false { fehler.append("nicht eckig") }
+            if Design.schriftDatei == nil { fehler.append("SpaceGrotesk.ttf fehlt im App-Bündel") }
+            let schnitte = (Design.schriftDatei.flatMap { CTFontManagerCreateFontDescriptorsFromURL($0 as CFURL) as? [CTFontDescriptor] } ?? [])
+                .compactMap { CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as? String }
+            for s in ["Regular", "Medium", "Bold"] where !schnitte.contains("SpaceGrotesk-Light_\(s)") { fehler.append("Schnitt \(s) fehlt in der Schriftdatei des Bündels") }
+            if Design.nsFont(13, .medium).fontName != "SpaceGrotesk-Light_Medium" { fehler.append("Schrift: \(Design.nsFont(13, .medium).fontName)") }
+            Design.stil = .standard
+            if Design.radius.karte != 14 || Kapsel().path(in: r).contains(CGPoint(x: 1, y: 1)) { fehler.append("„Standard“ nicht mehr rund") }
+            if Design.nsFont(13) != NSFont.systemFont(ofSize: 13) { fehler.append("„Standard“ nutzt nicht die Systemschrift") }
+            return fehler.isEmpty ? nil : fehler.joined(separator: ", ")
+        }
+
         registriere("Design: Kontrast Text, Akzent, Status, Objekt- und Textfarben (Hell und Dunkel)") {
             var fehler: [String] = []
             var geprueft = 0
+            let zuvor = Design.stil
+            defer { Design.stil = zuvor }
             func pruefe(_ name: String, _ vorn: Color, _ grund: Color, mind: Double, dunkel: Bool, grundUeber: RGB? = nil) {
                 let g = aufgeloest(grund, dunkel: dunkel, ueber: grundUeber ?? (0, 0, 0))
                 let k = kontrast(aufgeloest(vorn, dunkel: dunkel, ueber: g), g)
                 geprueft += 1
-                if k < mind { fehler.append(String(format: "%@ %@ %.2f < %.1f", dunkel ? "dunkel" : "hell", name, k, mind)) }
+                if k < mind { fehler.append(String(format: "%@ %@ %@ %.2f < %.1f", Design.stil.titel, dunkel ? "dunkel" : "hell", name, k, mind)) }
             }
-            for dunkel in [false, true] {
+            for (stil, dunkel) in Gestaltung.allCases.flatMap({ s in [(s, false), (s, true)] }) {
+                Design.stil = stil
                 let flaechen: [(String, Color)] = [("leinwand", Design.leinwand), ("flaeche", Design.flaeche), ("erhoeht", Design.erhoeht)]
                 for (fn, f) in flaechen {
                     pruefe("text.primaer/\(fn)", Design.text.primaer, f, mind: 4.5, dunkel: dunkel)

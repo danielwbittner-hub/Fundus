@@ -68,6 +68,7 @@ struct Eintrag: Identifiable, Equatable {
     var farbe: Int = 0           // Akzentfarbe (Palette-Index, v. a. Web-Links)
     var farbhex: String? = nil   // eigener Farbwert, hat Vorrang vor der Palette
     var symbol: String = ""      // SF-Symbol aus dem Katalog (leer = keins)
+    var wiedervorlage: String? = nil   // Tag „2027-01-05“ wie die Fälligkeit der Kanban-Karten
 
     var url: URL { URL(fileURLWithPath: pfad) }
     var defekt: Bool { zustand == "defekt" }
@@ -94,6 +95,9 @@ struct Eintrag: Identifiable, Equatable {
 
     var istOrdnerRef: Bool { kategorie == .ordnerExtern }
     var istWeblink: Bool { kategorie == .weblink }
+    /// Weblink auf eine Mail in Apple Mail (`message:` + Message-ID): Mail findet sie in jedem Postfach wieder.
+    var istMail: Bool { istWeblink && Self.istMailAdresse(pfad) }
+    static func istMailAdresse(_ s: String) -> Bool { s.lowercased().hasPrefix("message:") }
     var istDatei: Bool { kategorie != .ordnerExtern && kategorie != .weblink && kategorie != .kanban }
     static let kanbanPraefix = "fundus-board://"
     var istKanban: Bool { kategorie == .kanban }
@@ -103,6 +107,7 @@ struct Eintrag: Identifiable, Equatable {
     var webURL: URL? { istWeblink ? URL(string: pfad) : nil }
     /// Hostname eines Weblinks für die kompakte Anzeige.
     var webHost: String {
+        if istMail { return "E-Mail" }
         guard let h = webURL?.host else { return pfad }
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
@@ -180,6 +185,14 @@ struct BoardInfo: Identifiable, Equatable {
 
 /// Ein übergeordneter Bereich/Rahmen, der UNTER den Objekten liegt und über die
 /// vertikale Bereichs-Navigation gezielt angesteuert wird (wie „Seiten").
+/// Eine Karte mit Wiedervorlage, für die Liste in den Seitenleisten.
+struct Wiedervorlage: Identifiable, Equatable {
+    let id: Int
+    let board: Int
+    let name: String
+    let tag: String
+}
+
 struct Rahmen: Identifiable, Equatable {
     var id: Int
     var name: String

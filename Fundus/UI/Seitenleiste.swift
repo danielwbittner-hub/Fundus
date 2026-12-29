@@ -105,18 +105,21 @@ struct Seitenleiste: View {
     @ViewBuilder private func liste(_ aktuell: SeitenleistenAbschnitt) -> some View {
         switch aktuell {
         case .bereiche:
-            if app.rahmenListe.isEmpty {
-                // Leise: Die Leinwand zeigt den eigentlichen Leerzustand, die Seitenleiste nur einen Satz und den Weg zum ersten Bereich.
-                VStack(alignment: .leading, spacing: Design.abstand.xs) {
-                    Text("Noch keine Bereiche").font(Design.schrift.klein).foregroundStyle(Design.text.sekundaer)
-                    Button("Bereich anlegen") { app.neuerRahmen() }
-                        .buttonStyle(.plain).font(Design.schrift.klein.weight(.medium)).foregroundStyle(Design.akzent)
-                        .help("Neuen Bereich anlegen")
+            VStack(spacing: 0) {   // EINE Ansicht: `ViewThatFits` nähme mehrere sonst als Alternativen
+                WiedervorlagenAbschnitt()
+                if app.rahmenListe.isEmpty {
+                    // Leise: Die Leinwand zeigt den eigentlichen Leerzustand, die Seitenleiste nur einen Satz und den Weg zum ersten Bereich.
+                    VStack(alignment: .leading, spacing: Design.abstand.xs) {
+                        Text("Noch keine Bereiche").font(Design.schrift.klein).foregroundStyle(Design.text.sekundaer)
+                        Button("Bereich anlegen") { app.neuerRahmen() }
+                            .buttonStyle(.plain).font(Design.schrift.klein.weight(.medium)).foregroundStyle(Design.akzent)
+                            .help("Neuen Bereich anlegen")
+                    }
+                    .padding(.horizontal, Design.abstand.s).padding(.vertical, Design.abstand.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    VStack(spacing: 2) { ForEach(app.rahmenListe) { r in BereichsZeile(r: r) } }
                 }
-                .padding(.horizontal, Design.abstand.s).padding(.vertical, Design.abstand.xs)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                VStack(spacing: 2) { ForEach(app.rahmenListe) { r in BereichsZeile(r: r) } }
             }
         case .sammlungen: SammlungenAbschnitt(sam: sam)
         case .aktivitaet: AktivitaetsAnsicht(sam: sam)
@@ -168,6 +171,7 @@ struct BereichsZeile: View {
         .contextMenu {
             Button("Hierher springen") { app.springeZuRahmen(r.id) }
             Button("Ab hier präsentieren") { app.startePraesentation(ab: r.id) }
+            Button("Link kopieren") { app.kopiereBereichLink(r.id) }
             Divider()
             Button("Bereich löschen", role: .destructive) { app.loescheRahmen(r.id) }
         }

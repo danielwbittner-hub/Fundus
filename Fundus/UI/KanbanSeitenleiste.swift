@@ -79,6 +79,7 @@ struct KanbanSeitenleiste: View {
         VStack(alignment: .leading, spacing: 2) {
             boards
             faellig
+            WiedervorlagenAbschnitt(titel: "Wiedervorlage – Leinwände", heute: heute)
             verknuepfteOrdner
         }
     }
@@ -200,7 +201,7 @@ struct KanbanSeitenleiste: View {
 }
 
 /// Eine klickbare Zeile der Seitenleiste; die aktive ist getönt.
-private struct KanbanLeistenZeile<Inhalt: View>: View {
+struct KanbanLeistenZeile<Inhalt: View>: View {
     var aktiv = false
     let aktion: () -> Void
     @ViewBuilder let inhalt: () -> Inhalt

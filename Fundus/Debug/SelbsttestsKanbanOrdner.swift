@@ -289,6 +289,8 @@ extension Selbsttests {
                 try? Data("ausgedacht".utf8).write(to: datei)
                 app.neuesKanban(.einfach)
                 guard let id = app.aktivesKanban, let fenster = app.fensterBezug.fenster, let inhalt = fenster.contentView else { return "kein Board oder Fenster" }
+                NSApp.activate(ignoringOtherApps: true)   // Tippen und Widerrufen brauchen das Fenster vorne (wie „Kanban/Ziehen“)
+                fenster.makeKeyAndOrderFront(nil)
                 m.neueKarte("Eins", in: m.board!.spalten[0].id)
                 m.neueKarte("Zwei", in: m.board!.spalten[0].id)
                 let karten = m.board!.spalten[0].karten.map(\.id)
@@ -360,9 +362,12 @@ extension Selbsttests {
                     feld1.insertText("neu", replacementRange: NSRange(location: 0, length: 0))
                     feld1.breakUndoCoalescing()
                     await warte(0.3)
+                    let tastatur = fenster.isKeyWindow
                     _ = feld1.tryToPerform(Selector(("undo:")), with: nil)   // der Weg von ⌘Z
                     await warte(0.3)
-                    if m.board?.karte(karten[0])?.notiz != "" { f.append("eigenes Tippen nicht widerrufbar: „\(m.board?.karte(karten[0])?.notiz ?? "?")“") }
+                    // Ohne Tastaturfokus meldet AppKit ein Widerrufen nicht an den Delegaten (Testfenster hinter anderen Apps): Dann zählt nur das Feld.
+                    let stand = tastatur ? m.board?.karte(karten[0])?.notiz : feld1.string
+                    if stand != "" { f.append("eigenes Tippen nicht widerrufbar: „\(stand ?? "?")“") }
                 }
 
                 app.verlasseKanban()

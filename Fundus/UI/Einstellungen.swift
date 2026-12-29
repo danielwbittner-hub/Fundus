@@ -22,7 +22,7 @@ struct OnboardingView: View {
                 Text("Dokumente sammeln, verknüpfen und freigeben.")
                     .font(Design.schrift.titel.weight(.regular)).foregroundStyle(Design.text.sekundaer)
                     .padding(.top, Design.abstand.xs)
-                Capsule().fill(Design.marke).frame(width: 40, height: 3)
+                Kapsel().fill(Design.marke).frame(width: 40, height: 3)
                     .padding(.top, Design.abstand.l).accessibilityHidden(true)
 
                 Text("Zieh Dokumente auf die Pinnwand – sie bleiben an ihrem Ort, FUNDUS merkt "
@@ -82,21 +82,24 @@ struct EinstellungenView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Design.abstand.xl) {
                     datenbank
-                    darstellung
+                    darstellung.id("darstellung")
                     schriftgroessen
                     indizierung
                     IntelligenzAbschnitt(modell: app.intelligenz).id("intelligenz")
                     SpotlightAbschnitt(dienst: SpotlightDienst.aktuell).id("spotlight")
+                    SchnellablageAbschnitt().id("schnellablage")
                     sicherung.id("sync")
                 }
                 .padding(Design.abstand.xl)
             }
-            .onChange(of: app.einstellungenZiel) { _, ziel in springe(zu: ziel, proxy) }   // Fenster schon offen („Neu in FUNDUS 1.4“, Sprung zu einer Gruppe)
+            .onChange(of: app.einstellungenZiel) { _, ziel in springe(zu: ziel, proxy) }   // Fenster schon offen („Neu in FUNDUS 1.5“, Sprung zu einer Gruppe)
             .task { try? await Task.sleep(nanoseconds: 300_000_000); springe(zu: app.einstellungenZiel, proxy) }   // Fenster frisch geöffnet: erst nach dem Layout
         }
+        .id(app.gestaltung)
         .frame(width: 560, height: 640)
         .background(Design.leinwand)
-        .tint(Design.akzentFuellung)
+        .font(Design.schlicht ? Design.font(13) : nil)
+        .tint(Design.schalter)
     }
 
     /// Scrollt zur Gruppe mit dieser `.id` und leert den Wunsch, damit derselbe Sprung später wieder wirkt.
@@ -134,6 +137,14 @@ struct EinstellungenView: View {
                 SegmentSchalter(titel: "Erscheinungsbild",
                                 eintraege: AppModell.Erscheinung.allCases.map { .init(id: $0, titel: $0.titel) },
                                 auswahl: Binding(get: { app.erscheinung }, set: { app.erscheinung = $0 }))
+            }
+            EinstellungsTrenner()
+            EinstellungsZeile(titel: "Gestaltung",
+                              detail: "„Schlicht“ sieht aus wie dwbkd.de: Papierweiß und Tinte, Space Grotesk, eckig, feine Linien. "
+                                    + "Die Farben deiner Mappen, Bereiche und Zettel bleiben.") {
+                SegmentSchalter(titel: "Gestaltung",
+                                eintraege: Gestaltung.allCases.map { .init(id: $0, titel: $0.titel) },
+                                auswahl: Binding(get: { app.gestaltung }, set: { app.gestaltung = $0 }))
             }
             EinstellungsTrenner()
             EinstellungsZeile(titel: "Raster der Leinwand",

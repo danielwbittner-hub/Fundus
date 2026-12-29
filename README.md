@@ -10,7 +10,7 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 
 > Rein lokal. Kein Konto, kein Server, keine Telemetrie. Alles bleibt auf dem Mac.
 >
-> **Neu in 1.3:** neue Oberfläche, Sammlungen, Aktivität und Versionen, Präsentation, HTML-Paket, Sync-Schutz, auf Wunsch Bedeutungssuche, Vorschläge und Spotlight – siehe [Änderungsprotokoll](#änderungsprotokoll).
+> **Neu in 1.5:** E-Mails aus Apple Mail als Karten, Links auf Leinwände und Bereiche, Wiedervorlage, Schnellablage (auf Wunsch) und die Gestaltung „Schlicht“; ab dieser Version unter GPL-3.0 – siehe [Änderungsprotokoll](#änderungsprotokoll).
 
 <p align="center"><img src="docs/screenshot.png" alt="Fundus – Beispielansicht der Leinwand" width="900"></p>
 
@@ -25,6 +25,8 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 **Erfassen**
 
 - Dateien, ganze **Finder-Ordner** (zeigen ihren Inhalt, werden indexiert) und **Website-Links** per Drag & Drop oder ⌘V ablegen – oder von überall per macOS-Dienst „**An Fundus senden**".
+- **E-Mails aus Apple Mail** auf die Leinwand ziehen: Die Karte verweist auf die Mail und findet sie auch nach dem Verschieben in ein anderes Postfach.
+- **Schnellablage** *(Opt-in, aus)*: ⌃⌥⌘F legt die in Mail markierten Nachrichten oder die offene Seite aus Safari bzw. Chrome auf die Leinwand. macOS fragt dafür nach der Automations-Erlaubnis.
 - Links holen automatisch Titel und Favicon; eingefügte Bilder/Screenshots werden als Karte gesichert.
 - **Vorschauen** für PDF, Bilder (inkl. PSD/TIFF/SVG), Office und mehr über QuickLook. Für **INDD** nutzt Fundus automatisch eine gleichnamige PDF daneben (gestochen scharf) bzw. die eingebettete Vorschau; auf Wunsch rendert es per InDesign eine echte Seitenvorschau. **Affinity**-Dateien zeigen ihre eingebettete Vorschau.
 
@@ -46,6 +48,8 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 - **Mappen** (Container, die Karten mitnehmen und sich ein-/ausklappen lassen) und übergeordnete **Bereiche** mit vertikaler Navigation.
 - Mehrfachauswahl (Rahmen ziehen oder ⇧-Klick) → **Ausrichten, Verteilen, am Raster einrasten, als Gitter anordnen, in eine Mappe fassen**.
 - **Textfelder, farbige Notizzettel**, Verbindungslinien mit **Beschriftung**, Überschriften-Stile.
+- **Links auf Leinwände und Bereiche** (Rechtsklick → „Link kopieren“): in Things oder anderen Programmen eingefügt, springt ein Klick genau dorthin.
+- **Wiedervorlage** an Karten: Die Seitenleisten zeigen, was wann wieder ansteht.
 
 **Planen (Kanban-Boards)**
 
@@ -73,6 +77,7 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 
 **Ansicht**
 
+- **Gestaltung „Schlicht“** (Einstellungen → Darstellung): Papierweiß bzw. dunkles Grau, Space Grotesk, eckig, feine Linien.
 - Mehrere **Leinwände** als Reiter, **Mini-Karte** zur Navigation, **Hell/Dunkel**-Umschalter, ⌘-Scroll-Zoom, frei belegbare **Tastaturbefehle**.
 - Neue **Oberfläche** (1.3): schwebende Leisten, Werkzeug-Dock, einklappbare Seitenleiste (Control-⌘-S), alles in Hell und Dunkel; ab macOS 26 mit Liquid Glass.
 
@@ -199,6 +204,7 @@ Mac eine Vorschau (QuickLook-abhängig); dann zeigt Fundus ein Typ-Symbol.
 | Aktion                                          | Standard                  |
 |-------------------------------------------------|---------------------------|
 | Schnell finden (alle Leinwände)                 | ⌘K                        |
+| Schnellablage aus Mail, Safari, Chrome (Opt-in) | ⌃⌥⌘F                      |
 | Textfeld / Notizzettel / Link / Mappe / Bereich | ⌘T / ⇧⌘T / ⌘L / ⇧⌘O / ⇧⌘B |
 | Verbinden                                       | ⌘U                        |
 | Neue Leinwand                                   | ⌘N                        |
@@ -217,6 +223,13 @@ Fläche ziehen, Schnellvorschau = **Leertaste** antippen, Fenster auf Bildschirm
 ---
 
 ## Änderungsprotokoll
+
+**1.5**
+
+- Neu: E-Mails aus Apple Mail als Karten; Links auf Leinwände und Bereiche; Wiedervorlage; Schnellablage (Opt-in).
+- Neu: Gestaltung „Schlicht“ als Einstellung, mit mitgelieferter Space Grotesk.
+- Lizenz: ab 1.5 GNU GPL Version 3 (bis 1.4: MIT).
+- Zwei Macs an einer Bibliothek: beide auf 1.5 bringen; ältere Fassungen kennen Wiedervorlagen und die neuen Links nicht.
 
 **1.4**
 
@@ -248,4 +261,10 @@ Fläche ziehen, Schnellvorschau = **Leertaste** antippen, Fenster auf Bildschirm
 
 ## Lizenz
 
-Siehe [LICENSE](LICENSE).
+Copyright (C) 2026 Daniel Bittner
+
+Fundus ist freie Software unter der GNU General Public License, Version 3 (GPL-3.0-only), siehe [LICENSE](LICENSE): Du darfst die App nutzen, ändern und weitergeben. Wer eine geänderte Fassung weitergibt, muss ihren Quellcode unter derselben Lizenz offenlegen. Die Software kommt ohne jede Gewährleistung.
+
+Die Versionen bis 1.4 wurden unter der MIT-Lizenz veröffentlicht; für sie gilt diese weiter.
+
+Die mitgelieferte Schrift Space Grotesk steht unter der [SIL Open Font License](Fundus/Schriften/OFL-SpaceGrotesk.txt).

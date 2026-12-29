@@ -19,7 +19,7 @@ struct WerkzeugDock: View {
             knopf(.wiederholen)
         }
         .padding(Chrome.dockPadding)
-        .paneel(in: Capsule(), dicht: true)   // wie die Kopfleiste: Karten dahinter sollen nicht als Geisterbild durch die Werkzeuge scheinen
+        .paneel(in: Kapsel(), dicht: true)   // wie die Kopfleiste: Karten dahinter sollen nicht als Geisterbild durch die Werkzeuge scheinen
         .chromeFlaeche("dock")
     }
 
@@ -161,7 +161,7 @@ struct VerbindenHinweis: View {
             Text("Esc beendet").font(Design.schrift.klein).foregroundStyle(Design.text.sekundaer)
         }
         .padding(.horizontal, Design.abstand.l).frame(height: Chrome.toastHoehe)
-        .paneel(in: Capsule(), dicht: true)
+        .paneel(in: Kapsel(), dicht: true)
         .chromeFlaeche("hinweis")
         .task(id: schritt) { AccessibilityNotification.Announcement(schritt).post() }   // VoiceOver sagt jeden Schritt an
     }

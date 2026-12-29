@@ -27,9 +27,13 @@ private struct SchattenStil: ViewModifier {
 
     func body(content: Content) -> some View {
         let f = schema == .dark ? 1.8 : 1.0
-        content
-            .shadow(color: .black.opacity(min(1, schatten.nah.alpha * f)), radius: schatten.nah.radius, y: schatten.nah.y)
-            .shadow(color: .black.opacity(min(1, schatten.weit.alpha * f)), radius: schatten.weit.radius, y: schatten.weit.y)
+        if Design.schlicht {   // Ebenen nur über Linien
+            content
+        } else {
+            content
+                .shadow(color: .black.opacity(min(1, schatten.nah.alpha * f)), radius: schatten.nah.radius, y: schatten.nah.y)
+                .shadow(color: .black.opacity(min(1, schatten.weit.alpha * f)), radius: schatten.weit.radius, y: schatten.weit.y)
+        }
     }
 }
 
@@ -104,7 +108,11 @@ private struct PaneelStil<Form: InsettableShape>: ViewModifier {
     static func tint(dicht: Bool) -> Double { dicht ? 0.92 : 0.66 }
 
     @ViewBuilder func body(content: Content) -> some View {
-        if #available(macOS 26.0, *), Glas.aktiv {
+        if Design.schlicht {   // deckend mit feiner Linie, kein Glas
+            content
+                .background(Design.erhoeht, in: form)
+                .overlay(form.strokeBorder(Design.kontur, lineWidth: 1))
+        } else if #available(macOS 26.0, *), Glas.aktiv {
             // Glas bleibt auf hellen Karten im Dunkeln durchsichtig – der Tint in Leinwandfarbe hält die Schrift lesbar, bei viel
             // Text und Bedienelementen (`dicht`) deckt er so stark, dass Karten dahinter nicht mehr durchscheinen.
             content.glassEffect(.regular.tint(Design.leinwand.opacity(Self.tint(dicht: dicht))), in: form).schatten(.ruhend)
@@ -132,7 +140,7 @@ extension View {
         modifier(PaneelStil(form: RoundedRectangle(cornerRadius: radius, style: .continuous), material: material, dicht: dicht, schatten: schatten))
     }
 
-    /// Wie `paneel(radius:)`, aber mit eigener Form (z. B. `Capsule()`).
+    /// Wie `paneel(radius:)`, aber mit eigener Form (z. B. `Kapsel()`).
     func paneel<Form: InsettableShape>(in form: Form, material: Material = .ultraThinMaterial, dicht: Bool = false,
                                        schatten: Schatten = .paneel) -> some View {
         modifier(PaneelStil(form: form, material: material, dicht: dicht, schatten: schatten))
@@ -325,7 +333,7 @@ struct Chip: View {
         .foregroundStyle(vorder)
         .padding(.horizontal, groesse == .klein ? 6 : 8)
         .padding(.vertical, groesse == .klein ? 1.5 : 2.5)
-        .background(Capsule().fill(grund))
+        .background(Kapsel().fill(grund))
     }
 }
 
@@ -374,7 +382,7 @@ struct TypBadge: View {
         .font(Design.schrift.mikro.weight(.semibold))
         .foregroundStyle(auf == .vorschau ? Color.white : Design.text.sekundaer)
         .padding(.horizontal, 6).padding(.vertical, 2)
-        .background(Capsule().fill(auf == .vorschau ? Color.black.opacity(0.75) : Design.hoverFlaeche))   // dicht genug, dass der Titel des Vorschaubilds nicht durchscheint
+        .background(Kapsel().fill(auf == .vorschau ? Color.black.opacity(0.75) : Design.hoverFlaeche))   // dicht genug, dass der Titel des Vorschaubilds nicht durchscheint
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Dateityp \(kurztext)")
     }
@@ -454,8 +462,8 @@ struct ReiterKapsel<Inhalt: View>: View {
                 .foregroundStyle(aktiv ? Design.text.primaer : Design.text.sekundaer)
                 .padding(.horizontal, Design.abstand.m).padding(.vertical, 6)
                 .background { grund }
-                .contentShape(Capsule())
-                .contentShape(.focusEffect, Capsule())
+                .contentShape(Kapsel())
+                .contentShape(.focusEffect, Kapsel())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
@@ -464,11 +472,13 @@ struct ReiterKapsel<Inhalt: View>: View {
     }
 
     @ViewBuilder private var grund: some View {
-        if aktiv {
-            if let raum { Capsule().fill(Design.akzentTint).matchedGeometryEffect(id: "aktiverReiter", in: raum) }
-            else { Capsule().fill(Design.akzentTint) }
+        if aktiv, Design.schlicht {   // wie die Navigation der Website: nur eine Linie unter dem Wort
+            Rectangle().fill(Design.akzent).frame(height: 1.5).frame(maxHeight: .infinity, alignment: .bottom).padding(.horizontal, Design.abstand.m)
+        } else if aktiv {
+            if let raum { Kapsel().fill(Design.akzentTint).matchedGeometryEffect(id: "aktiverReiter", in: raum) }
+            else { Kapsel().fill(Design.akzentTint) }
         } else if hover {
-            Capsule().fill(Design.hoverFlaeche)
+            Kapsel().fill(Design.hoverFlaeche)
         }
     }
 }

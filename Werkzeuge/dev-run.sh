@@ -4,10 +4,13 @@
 # Berührt nie die echte App oder Bibliothek. Doku: Werkzeuge/LIESMICH.md
 #
 #   Werkzeuge/dev-run.sh --out shot.png [--hell|--dunkel] [--fenster BxH] [--warte SEK]
-#                        [--fensternr N] [--behalten] [--lebensdauer SEK] [--trocken]
+#                        [--fensternr N] [--behalten] [--lebensdauer SEK] [--trocken] [--eigenstaendig]
 #                        [-- -Fundus… Wert …]
 #   Werkzeuge/dev-run.sh [--bibliothek-kopie ORDNER] -- -FundusSelbsttest /pfad/ergebnis.json
 #   (FUNDUS_DEV_CACHE / FUNDUS_DEV_ID wie bei dev-build.sh; App-Läufe mehrerer Stränge laufen über eine globale Sperre nacheinander)
+#
+# --eigenstaendig startet die App über Launch Services (ad-hoc signiert): Erlaubnisfragen von macOS (z. B. „Automation“ für die
+# Schnellablage) gelten dann der Dev-App und nicht dem Programm, das dieses Skript aufruft. Nie mit Selbsttest oder Bibliothek-Kopie.
 #
 # Schreibziele: --out nur *.png, das Selbsttest-Ergebnis nur *.json, beide nur unter /private/tmp oder dem
 # Cache und nie als Fundus.db*. Mit --bibliothek-kopie ist ausschließlich der Selbsttest erlaubt (keine Aufnahme).
@@ -27,7 +30,7 @@ waehle_dev_id
 hilfe() { sed -n '2,/^set -u/{/^set -u/!p;}' "$0"; }
 
 OUT=""; ERSCH="dunkel"; FENSTER="1440x900"; WARTE="1"; FENSTERNR="1"; KOPIE=""
-BEHALTEN=0; TROCKEN=0; LEBEN=180
+BEHALTEN=0; TROCKEN=0; LEBEN=180; EIGEN=0
 EXTRA=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -42,6 +45,7 @@ while [ $# -gt 0 ]; do
         --dunkel) ERSCH="dunkel"; shift ;;
         --behalten) BEHALTEN=1; shift ;;
         --trocken) TROCKEN=1; shift ;;
+        --eigenstaendig) EIGEN=1; shift ;;
         -h|--hilfe|--help) hilfe; exit 0 ;;
         --) shift; EXTRA=("$@"); break ;;
         *) fehler "Unbekannte Option: $1 (Hilfe: --hilfe)"; exit 2 ;;
@@ -84,6 +88,7 @@ if [ -n "$KOPIE" ] && { [ -n "$OUT" ] || [ "$BEHALTEN" -eq 1 ] || [ "$SELBSTTEST
     fehler "--bibliothek-kopie erlaubt nur „-- -FundusSelbsttest ergebnis.json“ – keine Aufnahme (--out), kein --behalten, keine weiteren Szenarien."
     exit 5
 fi
+if [ "$EIGEN" -eq 1 ] && { [ -n "$KOPIE" ] || [ "$SELBSTTEST" -eq 1 ]; }; then fehler "--eigenstaendig passt nicht zu Selbsttest oder --bibliothek-kopie."; exit 2; fi
 if [ "$SELBSTTEST" -eq 1 ] && [ -n "$OUT" ]; then fehler "-FundusSelbsttest nimmt nichts auf – --out passt dazu nicht."; exit 2; fi
 
 # --- Voraussetzungen -----------------------------------------------------------
@@ -224,11 +229,23 @@ ARGS=(-dbOrt "$RUNLIB" -haftungBestaetigt YES -erscheinung "$ERSCH" -backupAktiv
       -FundusFenster "$FENSTER" -FundusBereit "$BEREIT" -FundusBeenden "$LEBEN")
 [ -z "$QUELLE" ] && ARGS+=(-FundusDemo YES)
 
+if [ "$EIGEN" -eq 1 ]; then
+    # Signiert kennt macOS die Kennung der App und die Begründung in ihrer Info.plist.
+    codesign --force --sign - "$APP" >/dev/null 2>&1 || { fehler "Ad-hoc-Signieren fehlgeschlagen"; exit 2; }
+    open -n -a "$APP" --stdout "$LOG" --stderr "$LOG" --args "${ARGS[@]}" ${EXTRA[@]+"${EXTRA[@]}"} || { fehler "Start fehlgeschlagen"; exit 6; }
+    for _ in $(seq 1 50); do
+        PID="$(pgrep -f -- "^$BIN -dbOrt $RUNLIB " | head -1)"
+        [ -n "$PID" ] && break
+        sleep 0.2
+    done
+    [ -n "$PID" ] || { fehler "Prozess der App nicht gefunden"; exit 6; }
+else
 # Eigene Sitzung (perl setsid, PID bleibt gleich), damit --behalten das Ende dieses Aufrufs übersteht.
 # Arbeitsverzeichnis = Lauf-Ordner: relative Schreibzugriffe landen nie im Projekt (Nextcloud-Sync).
 ( cd "$RUNLIB" && exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' \
     "$BIN" "${ARGS[@]}" ${EXTRA[@]+"${EXTRA[@]}"} ) </dev/null >"$LOG" 2>&1 &
 PID=$!
+fi
 echo "Gestartet: PID $PID, Bibliothek $RUNLIB"
 
 # --- Warten: auf .bereit, bzw. bei Selbsttest auf das Prozessende -------------------

@@ -98,7 +98,7 @@ struct PraesentationEbene: View {
             .padding(.horizontal, Design.abstand.l).frame(height: Chrome.pilleHoehe)
             .frame(maxWidth: 520)
             .fixedSize(horizontal: true, vertical: false)
-            .paneel(in: Capsule(), dicht: true)
+            .paneel(in: Kapsel(), dicht: true)
             .padding(.bottom, Chrome.rand)
             .accessibilityElement(children: .combine)
         }

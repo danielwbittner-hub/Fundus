@@ -44,9 +44,10 @@ xcodebuild -scheme Fundus -configuration Release \
 echo "### 2/4  signieren ###"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/Fundus.app"
+cp LICENSE "$STAGE/Lizenz.txt"
 if [ -n "$DEVID" ]; then
   echo "    Developer ID → $DEVID"
-  codesign --force --deep --options runtime --timestamp \
+  codesign --force --deep --options runtime --timestamp --entitlements Fundus/Fundus.entitlements \
     --sign "$DEVID" "$STAGE/Fundus.app"
 else
   echo "    (kein Developer-ID-Zertifikat gefunden → ad-hoc)"

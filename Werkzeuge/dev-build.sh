@@ -59,7 +59,7 @@ EXTRA=""
 # shellcheck disable=SC2086
 xcodebuild -project Fundus.xcodeproj -scheme Fundus -configuration "$CONFIG" \
     -destination 'platform=macOS' -derivedDataPath "$CACHE/dd" \
-    CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER="$DEV_ID" $EXTRA \
+    CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER="$DEV_ID" FUNDUS_URL_SCHEMA=fundus-dev $EXTRA \
     $AKTIONEN >"$LOG" 2>&1
 STATUS=$?
 
@@ -87,6 +87,14 @@ PB=/usr/libexec/PlistBuddy
 ID="$("$PB" -c 'Print :CFBundleIdentifier' "$PLIST" 2>/dev/null)"
 if [ "$ID" != "$DEV_ID" ]; then
     echo "!!! ACHTUNG: gebaute App hat Bundle-ID „$ID“ statt $DEV_ID – NICHT starten (könnte die echte Bibliothek berühren)."
+    echo "BUILD FAILED"
+    exit 3
+fi
+
+SCHEMA="$("$PB" -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$PLIST" 2>/dev/null)"
+if [ "$SCHEMA" != "fundus-dev" ]; then
+    echo "!!! ACHTUNG: gebaute App nimmt Links für „$SCHEMA“ an statt fundus-dev – sie würde der echten App Links wegnehmen."
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister" -u "$APP" >/dev/null 2>&1
     echo "BUILD FAILED"
     exit 3
 fi

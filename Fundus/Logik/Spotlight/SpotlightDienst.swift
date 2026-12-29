@@ -33,11 +33,13 @@ protocol SpotlightAppZugang: AnyObject {
     func holeNachVorn()
     func blickMitte() -> CGPoint
     func zeigeKarte(boardID: Int, karteID: Int)
+    func zeigeBereich(boardID: Int, rahmenID: Int)
 }
 
 extension SpotlightAppZugang {
     var aenderungen: AnyPublisher<Void, Never> { Empty().eraseToAnyPublisher() }
     var praesentiert: Bool { false }
+    func zeigeBereich(boardID: Int, rahmenID: Int) {}   // nur die App kann das; Attrappen der Selbsttests brauchen es nicht
 
     /// Wie der Dienst „An Fundus senden“ (FundusApp.swift): `activate()` (macOS 14) wäre kooperativ und könnte ins Leere laufen.
     /// Wird NUR bei einem ausdrücklichen Öffnen (Spotlight-Klick, „Öffnen“-Aktionen) aufgerufen, nie von Datei/Link/Suche.

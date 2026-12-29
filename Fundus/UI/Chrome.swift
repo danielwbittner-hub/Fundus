@@ -204,16 +204,17 @@ final class FensterBezug {
     weak var fenster: NSWindow?
 }
 
+/// Nur ein vorhandenes Fenster wird gemerkt: Beim Neuaufbau (Wechsel der Gestaltung) meldet sonst die entfernte Ansicht danach „keines“.
 struct FensterMerker: NSViewRepresentable {
     let bezug: FensterBezug
 
     func makeNSView(context: Context) -> NSView {
         let v = NSView()
-        DispatchQueue.main.async { [weak v] in bezug.fenster = v?.window }
+        DispatchQueue.main.async { [weak v] in if let w = v?.window { bezug.fenster = w } }
         return v
     }
     func updateNSView(_ v: NSView, context: Context) {
-        DispatchQueue.main.async { [weak v] in bezug.fenster = v?.window }
+        DispatchQueue.main.async { [weak v] in if let w = v?.window { bezug.fenster = w } }
     }
 }
 

@@ -125,7 +125,7 @@ struct RichNotizEditor: NSViewRepresentable {
         tv.delegate = context.coordinator
         tv.isRichText = false
         tv.allowsUndo = true
-        tv.font = .systemFont(ofSize: groesse)
+        tv.font = Design.nsFont(groesse)
         tv.textColor = farbe
         tv.insertionPointColor = farbe
         tv.drawsBackground = false
@@ -162,7 +162,7 @@ struct RichNotizEditor: NSViewRepresentable {
             // Von außen ersetzt (Checkliste, Widerrufen des Boards): Die alten Schritte zeigen auf Stellen, die es nicht mehr gibt.
             if dateien != nil { context.coordinator.widerrufen.removeAllActions() }
         }
-        if tv.font?.pointSize != groesse { tv.font = .systemFont(ofSize: groesse) }
+        if tv.font?.pointSize != groesse { tv.font = Design.nsFont(groesse) }
         tv.textColor = farbe
         tv.insertionPointColor = farbe
         if let b = befehl {

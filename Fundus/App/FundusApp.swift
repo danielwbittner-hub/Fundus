@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // System-Dienst „An Fundus senden" bereitstellen.
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
+        Schnellablage.gleiche()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
@@ -29,6 +30,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, continue userActivity: NSUserActivity,
                      restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
         SpotlightEingang.verarbeite(userActivity)
+    }
+
+    /// Link auf eine Leinwand (`fundus://leinwand/…`, z. B. aus Things). Beim Kaltstart kann er vor dem App-Modell ankommen.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first else { return }
+        Task { @MainActor in
+            for _ in 0..<100 where AppModell.shared == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+            await AppModell.shared?.oeffneLeinwandLink(url)
+        }
     }
 
     /// Dienst „An Fundus senden": nimmt Dateien, Links oder Text aus einer anderen
@@ -188,6 +198,7 @@ struct Wurzel: View {
         }
         .background(Design.leinwand)
         .background(FensterStil())
+        .id(app.gestaltung)   // Wechsel der Gestaltung baut das Fenster neu auf: Farben, Schrift und Ecken liest jede Ansicht beim Zeichnen
         .toolbarBackground(.hidden, for: .windowToolbar)   // durchsichtige Titelleiste (siehe `FensterStil`)
         .onAppear { app.wendeErscheinungAn() }
         .onReceive(NotificationCenter.default.publisher(
@@ -207,6 +218,9 @@ struct Wurzel: View {
         .sheet(item: Binding(get: { app.sperrFrage }, set: { if $0 == nil { app.beantworteSperrFrage(.abbrechen) } })) { f in
             SperrFrageSheet(frage: f.frage).environmentObject(app)
         }
+        // Außen, damit auch die Sheets sie erben.
+        .font(Design.schlicht ? Design.font(13) : nil)
+        .tint(Design.schlicht ? Design.schalter : nil)
     }
 }
 

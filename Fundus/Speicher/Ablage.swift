@@ -13,6 +13,8 @@ actor Ablage {
     private var loeschMerker: [Int: (erstellt: Double, geaendert: Double, abgelehnt: [String])] = [:]
     private var loeschMerkerReihe: [Int] = []
     private static let merkerMax = 2_000
+    /// Link-Kennungen gerade gelöschter Bereiche: `Rahmen` trägt sie nicht, ohne den Merker wäre der Link nach „Löschen, Widerrufen“ tot.
+    private var bereichMerker: [Int: String] = [:]
     /// Ort von Fundus.db; der Ordner der Bibliothek steht in `dbOrdner` (Ablage+Basis.swift). Ohne `await` lesbar.
     let dbURL: URL
     /// Was die Vorab-Sicherung beim Öffnen getan hat (Fundus/Logik/Basis/Vorabsicherung.swift). Ohne `await` lesbar.
@@ -84,6 +86,8 @@ actor Ablage {
         db.exec("ALTER TABLE eintrag ADD COLUMN farbe INTEGER NOT NULL DEFAULT 0;")
         db.exec("ALTER TABLE eintrag ADD COLUMN farbhex TEXT;")
         db.exec("ALTER TABLE eintrag ADD COLUMN symbol TEXT NOT NULL DEFAULT '';")
+        db.exec("ALTER TABLE eintrag ADD COLUMN wiedervorlage TEXT;")
+        db.exec("ALTER TABLE board ADD COLUMN kennung TEXT;")   // für Links auf Leinwände, siehe `leinwandKennung`
         db.exec("""
             CREATE TABLE IF NOT EXISTS ordner(
               id INTEGER PRIMARY KEY,
@@ -149,6 +153,7 @@ actor Ablage {
               erstellt REAL NOT NULL DEFAULT 0
             );
         """)
+        db.exec("ALTER TABLE rahmen ADD COLUMN kennung TEXT;")   // für Links auf Bereiche
         // Volltext: FTS5 bevorzugt; wenn das System es nicht hat, einfache Tabelle.
         let hatFTS5 = db.exec("""
             CREATE VIRTUAL TABLE IF NOT EXISTS volltext USING fts5(
@@ -176,7 +181,7 @@ actor Ablage {
 
     func eintraege(board: Int = 1) -> [Eintrag] {
         db.lies("""
-            SELECT id,pfad,name,endung,kategorie,groesse,x,y,breite,hoehe,vorschau,idml_quelle,zustand,ordner_id,kommentar,tags,lesezeichen,farbe,farbhex,symbol
+            SELECT id,pfad,name,endung,kategorie,groesse,x,y,breite,hoehe,vorschau,idml_quelle,zustand,ordner_id,kommentar,tags,lesezeichen,farbe,farbhex,symbol,wiedervorlage
             FROM eintrag WHERE board_id=? ORDER BY id
         """, [.ganz(board)]) { z in
             Eintrag(
@@ -189,8 +194,19 @@ actor Ablage {
                 zustand: z.text(1).hasPrefix(Eintrag.kanbanPraefix) ? "ok" : z.text(12),
                 ordnerID: z.ganzOpt(13), kommentar: z.text(14),
                 tags: z.text(15), lesezeichen: z.textOpt(16),
-                farbe: z.ganz(17), farbhex: z.textOpt(18), symbol: z.text(19)
+                farbe: z.ganz(17), farbhex: z.textOpt(18), symbol: z.text(19), wiedervorlage: z.textOpt(20)
             )
+        }
+    }
+
+    func setzeWiedervorlage(_ id: Int, _ tag: String?) {
+        db.schreibe("UPDATE eintrag SET wiedervorlage=? WHERE id=?", [tag.map { Datenbank.Wert.text($0) } ?? .leer, .ganz(id)])
+    }
+
+    /// Alle Karten mit Datum, über alle Leinwände.
+    func wiedervorlagen() -> [Wiedervorlage] {
+        db.lies("SELECT id,board_id,name,wiedervorlage FROM eintrag WHERE wiedervorlage IS NOT NULL") {
+            Wiedervorlage(id: $0.ganz(0), board: $0.ganz(1), name: $0.text(2), tag: $0.text(3))
         }
     }
 
@@ -664,6 +680,9 @@ actor Ablage {
             for r in rahmen {
                 db.schreibe("INSERT OR IGNORE INTO rahmen(id,board_id,name) VALUES(?,?,?)",
                             [.ganz(r.id), .ganz(board), .text(r.name)])
+                if db.lies("SELECT changes()", [], { $0.ganz(0) }).first == 1, let k = bereichMerker.removeValue(forKey: r.id) {   // nur ein neu eingefügter Bereich
+                    db.schreibe("UPDATE rahmen SET kennung=? WHERE id=?", [.text(k), .ganz(r.id)])
+                }
                 db.schreibe("UPDATE rahmen SET name=?,x=?,y=?,breite=?,hoehe=?,farbe=?,reihenfolge=? WHERE id=?",
                             [.text(r.name), .komma(r.x), .komma(r.y), .komma(r.breite), .komma(r.hoehe),
                              .ganz(r.farbe), .ganz(r.reihenfolge), .ganz(r.id)])
@@ -684,7 +703,7 @@ actor Ablage {
                             [.ganz(e.id), .ganz(board), .text(e.pfad), .text(e.name), .text(e.endung), .text(e.kategorie.rawValue)])
                 if loeschMerker[e.id] != nil, db.lies("SELECT changes()", [], { $0.ganz(0) }).first == 1 { stelleMerkerWiederHer(e.id) }   // nur eine neu eingefügte Karte
                 db.schreibe("""
-                    UPDATE eintrag SET pfad=?,name=?,endung=?,kategorie=?,groesse=?,x=?,y=?,breite=?,hoehe=?,vorschau=?,idml_quelle=?,zustand=?,ordner_id=?,kommentar=?,tags=?,lesezeichen=?,farbe=?,farbhex=?,symbol=? WHERE id=?
+                    UPDATE eintrag SET pfad=?,name=?,endung=?,kategorie=?,groesse=?,x=?,y=?,breite=?,hoehe=?,vorschau=?,idml_quelle=?,zustand=?,ordner_id=?,kommentar=?,tags=?,lesezeichen=?,farbe=?,farbhex=?,symbol=?,wiedervorlage=? WHERE id=?
                 """, [.text(e.pfad), .text(e.name), .text(e.endung), .text(e.kategorie.rawValue),
                       .ganz(e.groesse), .komma(e.x), .komma(e.y), .komma(e.breite), .komma(e.hoehe),
                       e.vorschau.map { Datenbank.Wert.text($0) } ?? .leer,
@@ -697,6 +716,7 @@ actor Ablage {
                       .ganz(e.farbe),
                       e.farbhex.map { Datenbank.Wert.text($0) } ?? .leer,
                       .text(e.symbol),
+                      e.wiedervorlage.map { Datenbank.Wert.text($0) } ?? .leer,
                       .ganz(e.id)])
             }
             db.schreibe("DELETE FROM volltext WHERE rowid NOT IN (SELECT id FROM eintrag)")
@@ -746,7 +766,9 @@ actor Ablage {
     }
 
     private func loescheFehlende(_ tabelle: String, board: Int, ids: [Int]) {
-        if tabelle == "eintrag" { merkeVorDemLoeschen(ids.isEmpty ? "board_id=\(board)" : "board_id=\(board) AND id NOT IN (\(ids.map(String.init).joined(separator: ",")))") }
+        let weg = ids.isEmpty ? "board_id=\(board)" : "board_id=\(board) AND id NOT IN (\(ids.map(String.init).joined(separator: ",")))"
+        if tabelle == "eintrag" { merkeVorDemLoeschen(weg) }
+        if tabelle == "rahmen" { merkeBereiche(weg) }
         if ids.isEmpty {
             db.schreibe("DELETE FROM \(tabelle) WHERE board_id=?", [.ganz(board)])
         } else {
@@ -800,6 +822,7 @@ actor Ablage {
               .ganz(farbe), .ganz(reihenfolge), .komma(Date().timeIntervalSince1970)])
         guard ok else { return nil }
         let id = db.letzteID
+        bereichMerker[id] = nil   // die Nummer ist neu vergeben: eine gemerkte Kennung gehört einem anderen Bereich
         Sammlungen.legeNeuVergebeneZieleStill(db: db, bereiche: [id])
         return Rahmen(id: id, name: name, x: x, y: y, breite: breite, hoehe: hoehe,
                       farbe: farbe, reihenfolge: reihenfolge)
@@ -816,7 +839,21 @@ actor Ablage {
         db.schreibe("UPDATE rahmen SET farbe=? WHERE id=?", [.ganz(farbe), .ganz(id)])
     }
     func loescheRahmen(_ id: Int) {
+        merkeBereiche("id=\(id)")
         db.schreibe("DELETE FROM rahmen WHERE id=?", [.ganz(id)])
+    }
+
+    /// Merkt die Kennungen der Bereiche, die `bedingung` (auf `rahmen`) gleich löscht; siehe `bereichMerker`.
+    private func merkeBereiche(_ bedingung: String) {
+        for z in db.lies("SELECT id,kennung FROM rahmen WHERE \(bedingung)", [], { ($0.ganz(0), $0.textOpt(1)) }) {
+            bereichMerker[z.0] = z.1
+        }
+    }
+
+    func bereichKennung(_ id: Int) -> String? { kennung(tabelle: "rahmen", id: id) }
+
+    func bereich(mitKennung kennung: String) -> (board: Int, id: Int)? {
+        db.lies("SELECT board_id,id FROM rahmen WHERE kennung=?", [.text(kennung)]) { (board: $0.ganz(0), id: $0.ganz(1)) }.first
     }
 
     // MARK: Leinwände (Boards)
@@ -832,6 +869,18 @@ actor Ablage {
         let id = db.letzteID
         Sammlungen.legeNeuVergebeneZieleStill(db: db, leinwaende: [id])
         return id
+    }
+
+    /// Feste Kennung für Links, beim ersten „Link kopieren“ vergeben. Die Nummer allein taugt nicht: SQLite vergibt sie nach dem Löschen neu.
+    func leinwandKennung(_ id: Int) -> String? { kennung(tabelle: "board", id: id) }
+
+    private func kennung(tabelle: String, id: Int) -> String? {   // `tabelle` ist immer eine feste Zeichenkette aus dieser Datei
+        db.schreibe("UPDATE \(tabelle) SET kennung=? WHERE id=? AND kennung IS NULL", [.text(UUID().uuidString.lowercased()), .ganz(id)])
+        return db.lies("SELECT kennung FROM \(tabelle) WHERE id=?", [.ganz(id)]) { $0.text(0) }.first.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    func leinwand(mitKennung kennung: String) -> Int? {
+        db.lies("SELECT id FROM board WHERE kennung=?", [.text(kennung)]) { $0.ganz(0) }.first
     }
 
     func benenneBoard(_ id: Int, name: String) {

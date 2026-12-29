@@ -110,7 +110,7 @@ struct Schnellsuche: View {
                 .foregroundStyle(Design.text.sekundaer)
             TextField(app.kanban.boards.isEmpty ? "Über alle Leinwände finden – Name, Inhalt, Schlagwort …" : "Leinwände und Boards durchsuchen …",
                       text: Binding(get: { app.paletteText }, set: { app.paletteText = $0 }))
-                .textFieldStyle(.plain).font(.system(size: 17))
+                .textFieldStyle(.plain).font(Design.font(17))
                 .focused($fokus)
                 .onSubmit { waehleMarkierten() }
                 .onKeyPress(.downArrow) { markiert = min(markiert + 1, max(0, gesamt - 1)); return .handled }
@@ -276,7 +276,7 @@ struct Schnellsuche: View {
 
     private func symbol(_ t: GlobalTreffer) -> String {
         switch t.kategorie {
-        case .weblink: return "globe"
+        case .weblink: return Eintrag.istMailAdresse(t.pfad) ? "envelope" : "globe"
         case .ordnerExtern: return "folder.fill"
         default: return t.kategorie.symbol
         }

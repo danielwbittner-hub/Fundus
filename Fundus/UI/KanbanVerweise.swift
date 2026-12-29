@@ -82,8 +82,8 @@ struct KanbanKopfVerweise: View {
             }
             .font(Design.schrift.klein.weight(.medium)).lineLimit(1)
             .padding(.horizontal, 10).frame(height: 24)
-            .background(Capsule().fill(fehlt ? Design.status.warnung.opacity(0.12) : Design.hoverFlaeche))
-            .contentShape(Capsule())
+            .background(Kapsel().fill(fehlt ? Design.status.warnung.opacity(0.12) : Design.hoverFlaeche))
+            .contentShape(Kapsel())
         }
         .buttonStyle(.plain)
         .help(fehlt ? "Fehlt: \(v.pfad)" : "Im Finder zeigen: \(url.path)")
@@ -97,14 +97,14 @@ struct KanbanKopfVerweise: View {
     private func fortschritt(_ erledigt: Int, _ gesamt: Int) -> some View {
         HStack(spacing: 7) {
             ZStack(alignment: .leading) {
-                Capsule().fill(Design.hoverFlaeche)
-                Capsule().fill(Design.status.ok).frame(width: 54 * CGFloat(erledigt) / CGFloat(gesamt))
+                Kapsel().fill(Design.hoverFlaeche)
+                Kapsel().fill(Design.status.ok).frame(width: 54 * CGFloat(erledigt) / CGFloat(gesamt))
             }
             .frame(width: 54, height: 5)
             Text("\(erledigt) von \(gesamt) erledigt").font(Design.schrift.zahl).foregroundStyle(Design.text.sekundaer)
         }
         .padding(.horizontal, 10).frame(height: 24)
-        .background(Capsule().fill(Design.hoverFlaeche))
+        .background(Kapsel().fill(Design.hoverFlaeche))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(erledigt) von \(gesamt) Karten erledigt")
     }

@@ -99,6 +99,11 @@ extension SpotlightDienst {
             while z.leinwandGroesse.width <= 20, Date() < ende { try? await Task.sleep(nanoseconds: 100_000_000) }
             guard nummer == klickNummer else { return }       // inzwischen ein neuerer Klick
             z.zeigeKarte(boardID: board, karteID: id)
+        case .bereich(_, let board, let id):
+            let ende = Date().addingTimeInterval(layoutTimeout)   // Einpassen braucht wie oben die Leinwandgröße
+            while z.leinwandGroesse.width <= 20, Date() < ende { try? await Task.sleep(nanoseconds: 100_000_000) }
+            guard nummer == klickNummer else { return }
+            z.zeigeBereich(boardID: board, rahmenID: id)
         }
     }
 
@@ -185,6 +190,8 @@ extension SpotlightDienst {
             guard zugang?.boards.contains(where: { $0.id == board }) == true else { throw FundusIntentFehler.nichtGefunden }
         case .karte(_, let board, let id):
             guard await s.ablage.eintragVorhanden(id, board: board) else { throw FundusIntentFehler.nichtGefunden }
+        case .bereich(_, let board, let id):
+            guard await s.ablage.rahmen(board: board).contains(where: { $0.id == id }) else { throw FundusIntentFehler.nichtGefunden }
         }
         oeffneTreffer(ziel)
     }

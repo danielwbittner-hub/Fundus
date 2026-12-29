@@ -1,5 +1,14 @@
 import SwiftUI
 import AppKit
+import CoreText
+
+/// Wählbare Gestaltung (Einstellungen → Darstellung): „Standard“ oder „Schlicht“ – wie dwbkd.de: Papierweiß bzw. dunkles Grau,
+/// Tinte statt Akzentfarbe, Space Grotesk, eckig, feine Linien, keine Schatten.
+enum Gestaltung: String, CaseIterable, Identifiable {
+    case standard, schlicht
+    var id: String { rawValue }
+    var titel: String { self == .standard ? "Standard" : "Schlicht" }
+}
 
 /// Designsystem von FUNDUS 1.3: ruhige Arbeitsfläche, ein Akzent, Ebenen statt Rahmen.
 ///
@@ -11,34 +20,77 @@ import AppKit
 /// Namensräume (klein geschrieben, damit sie wie Werte gelesen werden): `Design.text`, `.status`, `.schrift`,
 /// `.radius`, `.abstand`, `.bewegung`. Die alten Namen (`neonCyan`, `papier`, `tinte`, `serife` …) gibt es nicht mehr.
 enum Design {
+    // MARK: Gestaltung
+
+    /// Aktive Gestaltung. Gesetzt über `AppModell.gestaltung`; die Fenster werden dabei neu aufgebaut (`.id`).
+    static var stil: Gestaltung = {
+        #if DEBUG
+        // -FundusGestaltung standard|schlicht gilt nur für diesen Lauf; Selbsttests beginnen immer mit „Standard“.
+        if let g = UserDefaults.standard.string(forKey: "FundusGestaltung").flatMap(Gestaltung.init) { return g }
+        if UserDefaults.standard.string(forKey: "FundusSelbsttest") != nil { return .standard }
+        #endif
+        return Gestaltung(rawValue: UserDefaults.standard.string(forKey: "gestaltung") ?? "") ?? .standard
+    }()
+    static var schlicht: Bool { stil == .schlicht }
+
+    /// Ein fertiges Paar je Token: je Gestaltung immer dieselbe Instanz, damit SwiftUI Gleiches als gleich erkennt.
+    private struct Paar<T> {
+        let standard: T, schlicht: T
+        var wert: T { Design.schlicht ? schlicht : standard }
+    }
+    private static func paar(_ standard: (UInt32, UInt32), _ schlicht: (UInt32, UInt32),
+                             alpha: (Double, Double) = (1, 1), schlichtAlpha: (Double, Double)? = nil) -> Paar<Color> {
+        let a = schlichtAlpha ?? alpha
+        return Paar(standard: .dynamisch(hell: standard.0, dunkel: standard.1, alphaHell: alpha.0, alphaDunkel: alpha.1),
+                    schlicht: .dynamisch(hell: schlicht.0, dunkel: schlicht.1, alphaHell: a.0, alphaDunkel: a.1))
+    }
+
+    /// Meldet die mitgelieferte Space Grotesk an (SIL Open Font License, `Schriften/OFL-SpaceGrotesk.txt`) – einmal je Programmlauf.
+    static let schriftDatei: URL? = {
+        let url = Bundle.main.url(forResource: "SpaceGrotesk", withExtension: "ttf")
+        if let url { CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil) }
+        return url
+    }()
+
     // MARK: Flächenebenen
 
     /// Grund der Leinwand: warmes Papier (hell) bzw. Anthrazit (dunkel), flächig ohne Verlauf.
-    static let leinwand = Color(nsColor: leinwandNS)
+    static var leinwand: Color { Color(nsColor: leinwandNS) }
     /// Dieselbe Farbe für AppKit (Fensterhintergrund): ein echter dynamischer `NSColor`, kein Schnappschuss wie `NSColor(Color)`.
-    static let leinwandNS = NSColor.dynamisch(hell: 0xF6F5F2, dunkel: 0x161618)
+    static var leinwandNS: NSColor { _leinwandNS.wert }
+    private static let _leinwandNS = Paar(standard: NSColor.dynamisch(hell: 0xF6F5F2, dunkel: 0x161618),
+                                          schlicht: NSColor.dynamisch(hell: 0xF5F4F0, dunkel: 0x272627))
     /// Karten, Sheets, Eingabeflächen.
-    static let flaeche = Color.dynamisch(hell: 0xFFFFFF, dunkel: 0x1E1E21)
+    static var flaeche: Color { _flaeche.wert }
+    private static let _flaeche = paar((0xFFFFFF, 0x1E1E21), (0xFBFAF7, 0x2F2E2F))
     /// Was über einer Fläche liegt (Popover, Menüs, Hover-Karten).
-    static let erhoeht = Color.dynamisch(hell: 0xFFFFFF, dunkel: 0x26262A)
+    static var erhoeht: Color { _erhoeht.wert }
+    private static let _erhoeht = paar((0xFFFFFF, 0x26262A), (0xFBFAF7, 0x343334))
     /// Hover-Fläche (Icon-Knöpfe, Zeilen, Reiter) – ein Hauch Text-Farbe über dem Grund.
-    static let hoverFlaeche = Color.dynamisch(hell: 0x1B1A18, dunkel: 0xF1F0ED, alphaHell: 0.06, alphaDunkel: 0.08)
+    static var hoverFlaeche: Color { _hover.wert }
+    private static let _hover = paar((0x1B1A18, 0xF1F0ED), (0x231F20, 0xECEBE7), alpha: (0.06, 0.08))
     /// Gedrückte Fläche (etwas kräftiger als Hover).
-    static let druckFlaeche = Color.dynamisch(hell: 0x1B1A18, dunkel: 0xF1F0ED, alphaHell: 0.10, alphaDunkel: 0.13)
-    /// Feine Innenkontur (1 pt) und Trennlinie: schwarz 8 % (hell) / weiß 10 % (dunkel).
-    static let kontur = Color.dynamisch(hell: 0x000000, dunkel: 0xFFFFFF, alphaHell: 0.08, alphaDunkel: 0.10)
+    static var druckFlaeche: Color { _druck.wert }
+    private static let _druck = paar((0x1B1A18, 0xF1F0ED), (0x231F20, 0xECEBE7), alpha: (0.10, 0.13))
+    /// Feine Innenkontur (1 pt) und Trennlinie: schwarz 8 % (hell) / weiß 10 % (dunkel); „Schlicht“ deckend wie die Linien der Website.
+    static var kontur: Color { _kontur.wert }
+    private static let _kontur = paar((0x000000, 0xFFFFFF), (0xE0DED8, 0x434143), alpha: (0.08, 0.10), schlichtAlpha: (1, 1))
     /// Verbindungslinien, ihr Startpunkt und die Pfeilspitze (≥ 3:1 zur Leinwand): im Hellen dunkle Tinte, im Dunkeln das
     /// Nebentext-Grau – je mit 55 %. Ein eigenes Paar, weil dieselbe Deckkraft auf Hell nur 2.3:1 ergibt.
-    static let linie = Color.dynamisch(hell: 0x1B1A18, dunkel: 0xA8A6A1, alphaHell: 0.55, alphaDunkel: 0.55)
+    static var linie: Color { _linie.wert }
+    private static let _linie = paar((0x1B1A18, 0xA8A6A1), (0x231F20, 0xBAB8B5), alpha: (0.55, 0.55))
     /// Rasterpunkte/-linien der Leinwand (sehr dezent).
-    static let raster = Color.dynamisch(hell: 0x1B1A18, dunkel: 0xFFFFFF, alphaHell: 0.10, alphaDunkel: 0.06)
+    static var raster: Color { _raster.wert }
+    private static let _raster = paar((0x1B1A18, 0xFFFFFF), (0x231F20, 0xECEBE7), alpha: (0.10, 0.06), schlichtAlpha: (0.16, 0.09))
     /// Grund hinter Vorschauen mit durchsichtigen Stellen (Logos, Symbole): im Dunkeln ein mittleres Grau, damit dunkle Logos
     /// lesbar bleiben (Zettel-Tinte ≥ 4.5:1, Selbsttest). Im Hellen ein Hauch dunkler als die Leinwand, damit die Karte sich abhebt.
-    static let vorschauGrund = Color.dynamisch(hell: 0xECEBE5, dunkel: 0xA8A7A3)
+    static var vorschauGrund: Color { _vorschau.wert }
+    private static let _vorschau = paar((0xECEBE5, 0xA8A7A3), (0xECEAE4, 0xAAA8A6))
     /// Grund hinter deckenden Vorschauen (Dokumentseiten, Fotos – die meisten): im Dunkeln nur eine Stufe über der Kartenfläche
     /// (≈ 1.2:1), damit die Matte nicht die lauteste Fläche des Dunkelmodus ist und die helle Seite trotzdem klar absticht.
     /// Welche der beiden gilt, entscheidet `VorschauMatte` am Bild.
-    static let vorschauGrundDeckend = Color.dynamisch(hell: 0xECEBE5, dunkel: 0x303035)
+    static var vorschauGrundDeckend: Color { _vorschauDeckend.wert }
+    private static let _vorschauDeckend = paar((0xECEBE5, 0x303035), (0xECEAE4, 0x3B3A3B))
     /// Abdunkelung hinter modalen Überlagerungen (Schnellsuche): im Hellen sanft, im Dunkeln kräftiger.
     static let scrim = Color.dynamisch(hell: 0x1B1A18, dunkel: 0x000000, alphaHell: 0.20, alphaDunkel: 0.45)
 
@@ -46,34 +98,44 @@ enum Design {
 
     enum text {
         /// Standardtext und Titel.
-        static let primaer = Color.dynamisch(hell: 0x1B1A18, dunkel: 0xF1F0ED)
+        static var primaer: Color { _primaer.wert }
+        private static let _primaer = paar((0x1B1A18, 0xF1F0ED), (0x231F20, 0xECEBE7))
         /// Nebentext, Metadaten, Symbole im Ruhezustand (≥ 4.5:1).
-        static let sekundaer = Color.dynamisch(hell: 0x5E5C57, dunkel: 0xA8A6A1)
+        static var sekundaer: Color { _sekundaer.wert }
+        private static let _sekundaer = paar((0x5E5C57, 0xA8A6A1), (0x55514F, 0xBAB8B5))
         /// Platzhalter, Deko-Symbole, Deaktiviertes (≥ 3:1) – nie für Fließtext.
-        static let tertiaer = Color.dynamisch(hell: 0x8A8882, dunkel: 0x7C7A75)
-        /// Schrift auf Akzent- und Status-Füllungen (`akzentFuellung`, `status.…Fuellung`).
-        static let aufFuellung = Color.white
+        static var tertiaer: Color { _tertiaer.wert }
+        private static let _tertiaer = paar((0x8A8882, 0x7C7A75), (0x7B7979, 0x979594))
+        /// Schrift auf Akzent- und Status-Füllungen (`akzentFuellung`, `status.…Fuellung`). In „Schlicht“ ist die Füllung im
+        /// Dunkeln hell – dann ist die Schrift darauf dunkel.
+        static var aufFuellung: Color { _aufFuellung.wert }
+        private static let _aufFuellung = paar((0xFFFFFF, 0xFFFFFF), (0xF5F4F0, 0x272627))
     }
 
-    // MARK: Akzent (ein Primärakzent: Auswahl, Fokus, primäre Aktion)
-
-    private static let akzentHell: UInt32 = 0x5156E0
-    private static let akzentDunkel: UInt32 = 0x8F92FF
+    // MARK: Akzent (ein Primärakzent: Auswahl, Fokus, primäre Aktion) – in „Schlicht“ die Tinte selbst
 
     /// Akzent für Text, Symbole, Auswahlringe und Linien (≥ 4.5:1 auf Leinwand und Fläche).
-    static let akzent = Color.dynamisch(hell: akzentHell, dunkel: akzentDunkel)
-    /// Füllung unter weißer Schrift (primärer Knopf, aktiver Schalter) – in beiden Modi ≥ 4.5:1 zu Weiß.
-    static let akzentFuellung = Color.dynamisch(hell: akzentHell, dunkel: 0x5A5EE6)
+    static var akzent: Color { _akzent.wert }
+    private static let _akzent = paar((0x5156E0, 0x8F92FF), (0x231F20, 0xECEBE7))
+    /// Füllung unter `text.aufFuellung` (primärer Knopf, aktiver Schalter) – in beiden Modi ≥ 4.5:1 zur Schrift darauf.
+    static var akzentFuellung: Color { _fuellung.wert }
+    private static let _fuellung = paar((0x5156E0, 0x5A5EE6), (0x231F20, 0xECEBE7))
+    /// Tönung der System-Bedienelemente (Schalter): Ihr weißer Knopf braucht auch im Dunkeln eine dunklere Bahn.
+    static var schalter: Color { _schalter.wert }
+    private static let _schalter = paar((0x5156E0, 0x5A5EE6), (0x231F20, 0x807E7D))
     /// Getönter Grund für Aktives (ausgewählter Reiter, Chip): Akzent mit wenig Deckkraft.
-    static let akzentTint = Color.dynamisch(hell: akzentHell, dunkel: akzentDunkel, alphaHell: 0.09, alphaDunkel: 0.12)
+    static var akzentTint: Color { _tint.wert }
+    private static let _tint = paar((0x5156E0, 0x8F92FF), (0x231F20, 0xECEBE7), alpha: (0.09, 0.12))
     /// Fokusring von Eingabefeldern und Tastaturfokus (≥ 3:1 zu Leinwand, Fläche und Sheet-Grund).
-    static let fokus = Color.dynamisch(hell: akzentHell, dunkel: akzentDunkel, alphaHell: 0.75, alphaDunkel: 0.70)
+    static var fokus: Color { _fokus.wert }
+    private static let _fokus = paar((0x5156E0, 0x8F92FF), (0x231F20, 0xECEBE7), alpha: (0.75, 0.70))
 
     /// Marken-Verlauf (Cyan → Violett → Fuchsia): **nur** Logo, Onboarding und dünne Indikatoren –
-    /// nie flächig und nie auf Standard-Knöpfen.
+    /// nie flächig und nie auf Standard-Knöpfen. In „Schlicht“ einfarbig in Tinte.
     static var marke: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.18, green: 0.90, blue: 0.94), Color(red: 0.54, green: 0.42, blue: 1.0),
-                                Color(red: 0.88, green: 0.29, blue: 0.94)],
+        LinearGradient(colors: schlicht ? [akzent, akzent]
+                                        : [Color(red: 0.18, green: 0.90, blue: 0.94), Color(red: 0.54, green: 0.42, blue: 1.0),
+                                           Color(red: 0.88, green: 0.29, blue: 0.94)],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
@@ -82,7 +144,10 @@ enum Design {
     enum status {
         static let ok = Color.dynamisch(hell: 0x26704B, dunkel: 0x62C597)
         static let warnung = Color.dynamisch(hell: 0x824B00, dunkel: 0xE6A94C)   // Hell dunkel genug für den Chip auf dem Material-Fallback (Paneelgrund ≥ #E4E4E2)
-        static let fehler = Color.dynamisch(hell: 0xB0302A, dunkel: 0xF28279)
+        /// Dunkel/Schlicht heller: Das Website-Grau ist heller als der Standardgrund, sonst fällt Rot auf Tint unter 4,5:1.
+        static var fehler: Color { Design.schlicht ? fehlerSchlicht : fehlerStandard }
+        private static let fehlerStandard = Color.dynamisch(hell: 0xB0302A, dunkel: 0xF28279)
+        private static let fehlerSchlicht = Color.dynamisch(hell: 0xB0302A, dunkel: 0xFF968D)
     }
 
     // MARK: Objektfarben (Mappen, Bereiche, Zettel, Markierungen)
@@ -197,29 +262,41 @@ enum Design {
         tabelle["#" + hex.trimmingCharacters(in: CharacterSet(charactersIn: "# ")).uppercased()]
     }
 
-    // MARK: Schrift (SF Pro, klare Skala; Gewichte regular/medium/semibold über `.weight(_:)`)
+    // MARK: Schrift (SF Pro bzw. Space Grotesk, klare Skala; Gewichte über `.weight(_:)`)
 
-    /// `Font.system` in der Skala des Leitbilds. Die frei einstellbaren Canvas-Schriftgrößen (`szText`, `szH1` …
-    /// in `AppModell`) bleiben davon unberührt. Zahlen (Zoom %, Zähler, Größen) immer mit `zahl`/`monospacedDigit`.
+    /// Schrift in der aktiven Gestaltung. Space Grotesk hat Regular, Medium und Bold (Semibold → Medium).
+    static func font(_ groesse: CGFloat, _ gewicht: Font.Weight = .regular) -> Font {
+        guard schlicht, schriftDatei != nil else { return .system(size: groesse, weight: gewicht) }
+        return .custom("Space Grotesk", fixedSize: groesse).weight(gewicht)
+    }
+    /// Dieselbe Schrift für AppKit (Textfelder, Breitenmessung).
+    static func nsFont(_ groesse: CGFloat, _ gewicht: NSFont.Weight = .regular) -> NSFont {
+        let schnitt = gewicht >= .bold ? "Bold" : (gewicht >= .medium ? "Medium" : "Regular")
+        if schlicht, schriftDatei != nil, let f = NSFont(name: "SpaceGrotesk-Light_\(schnitt)", size: groesse) { return f }
+        return .systemFont(ofSize: groesse, weight: gewicht)
+    }
+
+    /// Die Skala des Leitbilds. Die frei einstellbaren Canvas-Schriftgrößen (`szText`, `szH1` … in `AppModell`) bleiben davon
+    /// unberührt. Zahlen (Zoom %, Zähler, Größen) immer mit `zahl`/`monospacedDigit`. „Schlicht“ setzt große Titel leichter.
     enum schrift {
-        static let mikro = Font.system(size: 10.5)
-        static let klein = Font.system(size: 11.5)
-        static let text = Font.system(size: 13)
-        static let titel = Font.system(size: 15, weight: .semibold)
-        static let ueberschrift = Font.system(size: 20, weight: .semibold)
-        static let display = Font.system(size: 28, weight: .semibold)
+        static var mikro: Font { font(10.5) }
+        static var klein: Font { font(11.5) }
+        static var text: Font { font(13) }
+        static var titel: Font { font(15, schlicht ? .medium : .semibold) }
+        static var ueberschrift: Font { font(20, schlicht ? .regular : .semibold) }
+        static var display: Font { font(28, schlicht ? .regular : .semibold) }
         /// Zahlen mit gleich breiten Ziffern (Zoom, Zähler, Dateigrößen).
-        static let zahl = Font.system(size: 11.5, weight: .medium).monospacedDigit()
+        static var zahl: Font { font(11.5, .medium).monospacedDigit() }
     }
 
     // MARK: Maße
 
-    /// Eckenradien: Chip · Control (Knöpfe, Felder) · Karte & Paneel · Sheet.
+    /// Eckenradien: Chip · Control (Knöpfe, Felder) · Karte & Paneel · Sheet. „Schlicht“ ist eckig.
     enum radius {
-        static let chip: CGFloat = 6
-        static let control: CGFloat = 10
-        static let karte: CGFloat = 14
-        static let sheet: CGFloat = 20
+        static var chip: CGFloat { schlicht ? 0 : 6 }
+        static var control: CGFloat { schlicht ? 0 : 10 }
+        static var karte: CGFloat { schlicht ? 0 : 14 }
+        static var sheet: CGFloat { schlicht ? 0 : 20 }
     }
 
     /// Abstände auf dem 4-pt-Raster.
@@ -239,6 +316,16 @@ enum Design {
         static let hover = Animation.easeOut(duration: 0.14)
         static let feder = Animation.spring(response: 0.35, dampingFraction: 0.8)
     }
+}
+
+/// Pille in „Standard“, Rechteck in „Schlicht“ – statt `Capsule()`.
+struct Kapsel: InsettableShape {
+    var einzug: CGFloat = 0
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: einzug, dy: einzug)
+        return Design.schlicht ? Path(r) : Capsule().path(in: r)
+    }
+    func inset(by menge: CGFloat) -> Kapsel { Kapsel(einzug: einzug + menge) }
 }
 
 extension Color {

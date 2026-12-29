@@ -36,6 +36,7 @@ struct KuerzelUebersicht: View {
                 VStack(alignment: .leading, spacing: Design.abstand.xs) {
                     AbschnittsKopf(titel: "Weitere Befehle (fest)").padding(.leading, Design.abstand.s)
                     ForEach(FesteKuerzel.menue, id: \.titel) { gesteZeile($0.symbol, $0.titel, $0.kuerzel.anzeige) }
+                    gesteZeile("tray.and.arrow.down", "Schnellablage aus Mail, Safari, Chrome (in den Einstellungen)", Schnellablage.anzeige)
                 }
                 // Feste Tasten der Präsentation (nicht belegbar; „?“ zeigt sie dort auch).
                 VStack(alignment: .leading, spacing: Design.abstand.xs) {
@@ -363,7 +364,7 @@ struct HilfeAnsicht: View {
     }
 }
 
-/// Eine Zeile mit Symbol-Kachel, Titel und Text für Hilfe und „Neu in FUNDUS 1.4“; `zusatz` (z. B. ein Knopf) steht unter dem Text.
+/// Eine Zeile mit Symbol-Kachel, Titel und Text für Hilfe und „Neu in FUNDUS 1.5“; `zusatz` (z. B. ein Knopf) steht unter dem Text.
 struct InfoZeile<Zusatz: View>: View {
     let symbol: String
     let titel: String

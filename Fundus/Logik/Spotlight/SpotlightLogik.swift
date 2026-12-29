@@ -22,9 +22,10 @@ struct SpotlightZeile: Equatable, Sendable {
 enum SpotlightZiel: Equatable, Sendable {
     case karte(sammlung: String, board: Int, id: Int)
     case leinwand(sammlung: String, board: Int)
+    case bereich(sammlung: String, board: Int, id: Int)   // nur aus Links, Spotlight indexiert keine Bereiche
 
     var sammlung: String {
-        switch self { case .karte(let s, _, _), .leinwand(let s, _): return s }
+        switch self { case .karte(let s, _, _), .leinwand(let s, _), .bereich(let s, _, _): return s }
     }
 }
 

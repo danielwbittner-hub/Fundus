@@ -31,7 +31,7 @@ enum Entwicklung {
     private static let bekannt: Set<String> = [
         "FundusDemo", "FundusBereit", "FundusBeenden", "FundusFenster", "FundusSelbsttest",   // setzt dev-run.sh selbst
         "FundusBoard", "FundusAuswahl", "FundusSuche", "FundusZoom", "FundusEinpassen", "FundusSheet", "FundusEinstellungen",
-        "FundusOhneGlas", "FundusRaster", "FundusKatalog",
+        "FundusOhneGlas", "FundusRaster", "FundusKatalog", "FundusGestaltung",
         "FundusSeitenleiste", "FundusMarkierung", "FundusVerbinden", "FundusMeldung", "FundusSymbolfilter", "FundusFilter", "FundusReiter",
         "FundusHover", "FundusOnboarding", "FundusFoto", "FundusLangeNotiz",
         "FundusSammlung", "FundusSammlungEditor", "FundusHervorheben", "FundusAktivitaet", "FundusVersionenAuswahl",   // EntwicklungSammlungen.swift
@@ -118,7 +118,7 @@ enum Entwicklung {
 
     /// Argumente, die neben `-FundusOnboarding` noch gelten (alles andere braucht eine geöffnete Bibliothek).
     private static let onboardingErlaubt: Set<String> = ["FundusOnboarding", "FundusDemo", "FundusBereit", "FundusBeenden", "FundusFenster",
-                                                         "FundusOhneGlas", "FundusRaster"]
+                                                         "FundusOhneGlas", "FundusRaster", "FundusGestaltung"]
 
     /// -FundusOnboarding YES: zeigt die Begrüßung mit der Ordnerwahl statt der Bibliothek. Der Ort wird erst NACH der Prüfung des
     /// echten `-dbOrt` und nur im Speicher geleert (nie über `waehleOrt`, das in die Einstellungen schriebe); `starteFallsMoeglich`
@@ -339,7 +339,7 @@ enum Entwicklung {
         }
         switch d.string(forKey: "FundusSheet") {
         case "hilfe": app.zeigeHilfe = true
-        case "neu": app.zeigeNeu = true   // „Neu in FUNDUS 1.4“, ohne den Merker der Einstellungen zu berühren
+        case "neu": app.zeigeNeu = true   // „Neu in FUNDUS 1.5“, ohne den Merker der Einstellungen zu berühren
         case "gesundheit":
             app.gesundheit = nil
             app.zeigeGesundheit = true
@@ -355,7 +355,7 @@ enum Entwicklung {
         case nil: break
         case let andere?: warne("Unbekanntes -FundusSheet „\(andere)“ (hilfe|neu|gesundheit|kuerzel|haftung|link|reparatur|sync|leinwandloeschen)")
         }
-        if einstellungenGewuenscht() { app.einstellungenZiel = einstellungenSprung; oeffneEinstellungen() }   // derselbe Weg wie „Neu in FUNDUS 1.4“
+        if einstellungenGewuenscht() { app.einstellungenZiel = einstellungenSprung; oeffneEinstellungen() }   // derselbe Weg wie „Neu in FUNDUS 1.5“
         _ = schalter("FundusOhneGlas")   // meldet ungültige Werte; gelesen wird sie über `ohneGlas`
         if let name = d.string(forKey: "FundusKatalog") { oeffneKatalog(name) }
 
@@ -379,12 +379,12 @@ enum Entwicklung {
     /// -FundusEinstellungen YES|NO|intelligenz|vorschlaege|ki|sync|spotlight|kurzbefehle: öffnet das Einstellungsfenster; „intelligenz“ scrollt außerdem zur Gruppe
     /// „Intelligenz & Datenschutz“ (sie liegt unterhalb des sichtbaren Teils des 640 pt hohen Fensters), „vorschlaege“ zu den
     /// Schlagwort-Vorschlägen aus Text, „ki“ zur KI-Kurzbeschreibung, „sync“ zu „Sync & Sicherung“, „spotlight“ zu „Spotlight & Kurzbefehle“
-    /// und „kurzbefehle“ zum zweiten Schalter dieser Gruppe.
+    /// , „kurzbefehle“ zum zweiten Schalter dieser Gruppe und „schnellablage“ zur Schnellablage.
     private static func einstellungenGewuenscht() -> Bool {
         switch d.string(forKey: "FundusEinstellungen") {
         case nil, "NO": return false
         case "YES": return true
-        case "intelligenz", "vorschlaege", "ki", "sync", "spotlight", "kurzbefehle": einstellungenSprung = d.string(forKey: "FundusEinstellungen"); return true
+        case "intelligenz", "vorschlaege", "ki", "sync", "spotlight", "kurzbefehle", "schnellablage": einstellungenSprung = d.string(forKey: "FundusEinstellungen"); return true
         case let anders?: warne("-FundusEinstellungen „\(anders)“: erwartet YES, NO, intelligenz, vorschlaege, ki, sync, spotlight oder kurzbefehle"); return false
         }
     }

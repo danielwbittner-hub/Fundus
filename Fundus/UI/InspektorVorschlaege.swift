@@ -196,8 +196,8 @@ private struct VorschlagsChip: View {
             .accessibilityLabel("Vorschlag „\(vorschlag.tag)“ verwerfen")
         }
         .padding(.trailing, 2)
-        .background(Capsule().fill(hover ? Design.druckFlaeche : Design.hoverFlaeche))
-        .overlay(Capsule().strokeBorder(Design.kontur, lineWidth: 1))
+        .background(Kapsel().fill(hover ? Design.druckFlaeche : Design.hoverFlaeche))
+        .overlay(Kapsel().strokeBorder(Design.kontur, lineWidth: 1))
         .fixedSize()
         .onHover { hover = $0 }
         .hoverAnimation(value: hover)

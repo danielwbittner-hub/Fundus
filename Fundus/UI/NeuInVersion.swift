@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// „Neu in FUNDUS 1.4“: eine kurze Seite, die ein Nutzer, der FUNDUS schon kennt, nach dem Update genau einmal sieht (Merker
+/// „Neu in FUNDUS 1.5“: eine kurze Seite, die ein Nutzer, der FUNDUS schon kennt, nach dem Update genau einmal sieht (Merker
 /// `neuInVersionGesehen` in den Einstellungen; neu installierte Apps setzen ihn beim ersten Start gleich). Sie sperrt nichts: Sie erscheint erst,
-/// wenn eine Sammlung offen ist und kein anderes Sheet im Weg steht, und lässt sich jederzeit über Hilfe → „Neu in FUNDUS 1.4“ wieder öffnen.
+/// wenn eine Sammlung offen ist und kein anderes Sheet im Weg steht, und lässt sich jederzeit über Hilfe → „Neu in FUNDUS 1.5“ wieder öffnen.
 /// Eine neue Version bekommt eine neue `seite` und neue Punkte.
 enum NeuInVersion {
-    static let seite = "1.4"
+    static let seite = "1.5"
     static let schluessel = "neuInVersionGesehen"
 
     /// Soll die Seite jetzt erscheinen? Ja, solange der gemerkte Stand nicht die aktuelle Seite ist.
@@ -16,12 +16,12 @@ enum NeuInVersion {
 
     /// Gruppe der Einstellungen, zu der ein Punkt springt. Der Wert ist die `.id(…)` der Gruppe in `EinstellungenView`.
     enum Ziel: String, CaseIterable {
-        case sync, intelligenz, spotlight
+        case sync, darstellung, schnellablage
         var titel: String {
             switch self {
             case .sync: return "Sync & Sicherung"
-            case .intelligenz: return "Intelligenz & Datenschutz"
-            case .spotlight: return "Spotlight & Kurzbefehle"
+            case .darstellung: return "Darstellung"
+            case .schnellablage: return "Schnellablage"
             }
         }
     }
@@ -35,34 +35,29 @@ enum NeuInVersion {
     }
 
     static let neu: [Punkt] = [
-        Punkt(symbol: "rectangle.split.3x1", titel: "Kanban-Boards",
-              text: "Spalten und Karten mit Labels, Fälligkeit und Archiv, offline in deiner Bibliothek. Neues Board: das Plus neben den Reitern."),
-        Punkt(symbol: "folder", titel: "Ordner und Dateien am Board",
-              text: "Projektordner und Dateien an ein Board oder eine Karte hängen. FUNDUS ändert an den Dateien nichts."),
-        Punkt(symbol: "rectangle.on.rectangle", titel: "Von der Leinwand aufs Board",
-              text: "Rechtsklick auf Datei, Zettel oder Mappe → „Auf Board setzen“. Über das Dock legst du ein Board auch als Objekt auf die Leinwand."),
-        Punkt(symbol: "square.and.arrow.up", titel: "Stand weitergeben",
-              text: "Im Board oben rechts „…“: die Übersicht als Text kopieren oder die Termine als Kalenderdatei sichern."),
-        Punkt(symbol: "link", titel: "Umbenannte Dateien",
-              text: "Karten finden Dateien wieder, die du im Finder umbenannt hast."),
+        Punkt(symbol: "envelope", titel: "Mails auf die Leinwand",
+              text: "Eine Mail aus Apple Mail auf die Leinwand ziehen: Die E-Mail-Karte findet sie auch dann, wenn du sie in ein anderes Postfach legst."),
+        Punkt(symbol: "link", titel: "Links auf Leinwände und Bereiche",
+              text: "Rechtsklick auf einen Leinwand-Reiter oder Bereich → „Link kopieren“. In Things oder anderswo eingefügt, springt ein Klick genau dorthin."),
+        Punkt(symbol: "bell", titel: "Wiedervorlage",
+              text: "Rechtsklick auf eine Karte → „Wiedervorlage“. Die Seitenleisten zeigen, was wann wieder ansteht."),
+        Punkt(symbol: "paintbrush", titel: "Gestaltung „Schlicht“",
+              text: "Papierweiß, Space Grotesk, eckig, feine Linien, wie dwbkd.de. Du schaltest sie in den Einstellungen unter „Darstellung“ ein.",
+              ziel: .darstellung),
         Punkt(symbol: "externaldrive", titel: "Zwei Macs: beide aktualisieren",
-              text: "Öffne eine Bibliothek nie auf zwei Macs zugleich; beide brauchen FUNDUS \(seite). "
-                  + "Ältere Fassungen zeigen ein Board auf der Leinwand als defekte Dateikarte (dort nicht „Reparieren“).",
+              text: "Öffne eine Bibliothek nie auf zwei Macs zugleich; beide brauchen FUNDUS \(seite), sonst fehlen auf dem einen Wiedervorlagen und Links.",
               ziel: .sync),
     ]
 
-    /// Seit 1.3, vom Nutzer erst einzuschalten (Standard AUS, rechnet und speichert nur auf diesem Mac).
+    /// Vom Nutzer erst einzuschalten (Standard AUS).
     static let optIn: [Punkt] = [
-        Punkt(symbol: "brain.head.profile", titel: "Bedeutungssuche und Vorschläge",
-              text: "Findet Karten mit ähnlicher Bedeutung und schlägt Schlagworte und Kurzbeschreibungen vor. Rechnet nur auf diesem Mac.",
-              ziel: .intelligenz),
-        Punkt(symbol: "magnifyingglass.circle", titel: "Spotlight und Kurzbefehle",
-              text: "Karten und Leinwände in der Spotlight-Suche, Aktionen für Kurzbefehle und Siri. Die Einstellungen nennen genau, was übergeben wird.",
-              ziel: .spotlight),
+        Punkt(symbol: "tray.and.arrow.down", titel: "Schnellablage",
+              text: "⌃⌥⌘F legt markierte Mails oder die offene Seite aus Safari und Chrome auf die Leinwand. Einschalten in den Einstellungen; macOS fragt nach der Erlaubnis.",
+              ziel: .schnellablage),
     ]
 }
 
-/// Das Sheet „Neu in FUNDUS 1.4“ (Wurzel, `app.zeigeNeu`).
+/// Das Sheet „Neu in FUNDUS 1.5“ (Wurzel, `app.zeigeNeu`).
 struct NeuInVersionSheet: View {
     @EnvironmentObject var app: AppModell
     @Environment(\.openSettings) private var oeffneEinstellungen

@@ -230,11 +230,11 @@ struct HervorhebungsPille: View {
                 Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Design.text.sekundaer)
             }
             .padding(.horizontal, Design.abstand.l).frame(height: Chrome.pilleHoehe)
-            .contentShape(Capsule())
-            .contentShape(.focusEffect, Capsule())
+            .contentShape(Kapsel())
+            .contentShape(.focusEffect, Kapsel())
         }
         .buttonStyle(.plain)
-        .paneel(in: Capsule(), dicht: true)
+        .paneel(in: Kapsel(), dicht: true)
         .help("Hervorhebung beenden (Esc)")
         .accessibilityLabel("Hervorhebung beenden")
         .chromeFlaeche("hervorhebung")
@@ -372,7 +372,7 @@ struct NeuereVersionAbzeichen: View {
 
     var body: some View {
         Image(systemName: "arrow.up").font(.system(size: 8, weight: .bold))
-            .foregroundStyle(Design.text.aufFuellung)
+            .foregroundStyle(Color.white)
             .frame(width: 16, height: 16)
             .background(Circle().fill(Color.black.opacity(0.75)))   // wie das Typ-Badge: dicht genug über jedem Vorschaubild
             .help("Neuere Version vorhanden: \(aktuell)")

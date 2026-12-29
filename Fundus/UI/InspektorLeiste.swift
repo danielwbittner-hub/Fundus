@@ -241,7 +241,7 @@ struct TagWerkstatt: View {
                 .textFieldStyle(.plain).font(Design.schrift.text)
                 .focused($fokus).onSubmit(hinzufuegen)
                 .padding(.horizontal, Design.abstand.m).frame(width: 118, height: 28)
-                .background(Capsule().fill(Design.hoverFlaeche))
+                .background(Kapsel().fill(Design.hoverFlaeche))
                 .accessibilityLabel("Schlagwort hinzufügen")
         }
         // Schnellaktion „Tag“ auf der Karte: wählt sie aus (der Inspektor erscheint) und setzt den Cursor in dieses Feld.
@@ -271,7 +271,7 @@ struct TagWerkstatt: View {
                     .buttonStyle(.plain).accessibilityLabel("Schlagwort „\(t)“ entfernen")
                 }
                 .padding(.leading, Design.abstand.s).padding(.trailing, 2).frame(height: 24)
-                .background(Capsule().fill(Design.akzentTint))
+                .background(Kapsel().fill(Design.akzentTint))
                 .fixedSize()
                 .help("Klick filtert nach „\(t)“ · ✕ entfernt")
             }

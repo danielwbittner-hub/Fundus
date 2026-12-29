@@ -118,8 +118,8 @@ struct VerbindungsBeschriftung: View {
         Text(text)
             .font(Design.schrift.mikro.weight(.medium)).foregroundStyle(Design.text.primaer).lineLimit(1)
             .padding(.horizontal, 9).padding(.vertical, 3.5)
-            .background { if opak { Capsule().fill(Design.erhoeht) } else { Capsule().fill(.regularMaterial) } }
-            .overlay(Capsule().strokeBorder(Design.kontur, lineWidth: 1))
+            .background { if opak { Kapsel().fill(Design.erhoeht) } else { Kapsel().fill(.regularMaterial) } }
+            .overlay(Kapsel().strokeBorder(Design.kontur, lineWidth: 1))
     }
 }
 
@@ -164,8 +164,8 @@ struct VerbindungPunkt: View, Equatable {
                 .textFieldStyle(.plain).font(Design.schrift.mikro.weight(.medium)).foregroundStyle(Design.text.primaer)
                 .frame(width: 118).focused($fokus)
                 .padding(.horizontal, 9).padding(.vertical, 4)
-                .background(Capsule().fill(Design.erhoeht))
-                .overlay(Capsule().strokeBorder(Design.akzent, lineWidth: 1.5))
+                .background(Kapsel().fill(Design.erhoeht))
+                .overlay(Kapsel().strokeBorder(Design.akzent, lineWidth: 1.5))
                 .onSubmit(sichern)
                 .onKeyPress(.escape) { bearbeite = false; return .handled }
                 .onChange(of: fokus) { _, f in if !f { sichern() } }
@@ -197,8 +197,8 @@ struct VerbindungPunkt: View, Equatable {
             IconKnopf(symbol: "xmark", titel: "Verbindung entfernen", groesse: .klein) { app.loescheVerbindung(v.id) }
         }
         .padding(2)
-        .background(Capsule().fill(.regularMaterial))
-        .overlay(Capsule().strokeBorder(Design.kontur, lineWidth: 1))
+        .background(Kapsel().fill(.regularMaterial))
+        .overlay(Kapsel().strokeBorder(Design.kontur, lineWidth: 1))
     }
 
     private func starte() {

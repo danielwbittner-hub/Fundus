@@ -36,7 +36,7 @@ enum BoardMass {
 
     /// Eine oder zwei Zeilen Titel.
     static func kartenHoehe(_ titel: String, breite: CGFloat) -> CGFloat {
-        let text = (titel as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: schrift)]).width
+        let text = (titel as NSString).size(withAttributes: [.font: Design.nsFont(schrift)]).width
         return text > breite - 31 ? 42 : 27
     }
 
@@ -196,7 +196,7 @@ struct BoardObjekt: View {
                         .accessibilityHidden(true)
                 }
                 Image(systemName: Kategorie.kanban.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Design.text.sekundaer)
-                Text(board.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Design.text.primaer).lineLimit(1)
+                Text(board.name).font(Design.font(14, .semibold)).foregroundStyle(Design.text.primaer).lineLimit(1)
                 if chips {
                     Chip("\(offen) offen", groesse: .klein).fixedSize()
                     if ueberfaellig > 0 { Chip("\(ueberfaellig) überfällig", stil: .fehler, groesse: .klein).fixedSize() }
@@ -247,7 +247,7 @@ struct BoardObjekt: View {
         return HStack(alignment: .top, spacing: 6) {
             Circle().fill(punkt(k, erledigt: erledigt)).frame(width: 7, height: 7).padding(.top, 4)
             Text(k.titel.isEmpty ? "Ohne Titel" : k.titel)
-                .font(.system(size: BoardMass.schrift))
+                .font(Design.font(BoardMass.schrift))
                 .foregroundStyle(erledigt || k.titel.isEmpty ? Design.text.sekundaer : Design.text.primaer)
                 .lineLimit(2).multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

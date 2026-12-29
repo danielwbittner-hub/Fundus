@@ -126,7 +126,7 @@ struct SymbolAbzeichen: View {
         func l(_ v: Float) -> Double { let x = Double(v); return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
         let fuellung = 0.2126 * l(c.red) + 0.7152 * l(c.green) + 0.0722 * l(c.blue)
         let tinte = 0.022   // Leuchtdichte von `Design.zettelTinte`
-        return (1.05 / (fuellung + 0.05)) >= ((fuellung + 0.05) / (tinte + 0.05)) ? Design.text.aufFuellung : Design.zettelTinte
+        return (1.05 / (fuellung + 0.05)) >= ((fuellung + 0.05) / (tinte + 0.05)) ? Color.white : Design.zettelTinte
     }
 }
 
@@ -182,7 +182,7 @@ struct SymbolWaehler: View {
                 }
             }
             .padding(.horizontal, Design.abstand.m).padding(.vertical, Design.abstand.s)
-            .background(Design.hoverFlaeche, in: Capsule())
+            .background(Design.hoverFlaeche, in: Kapsel())
 
             ScrollView {
                 if suche.isEmpty {

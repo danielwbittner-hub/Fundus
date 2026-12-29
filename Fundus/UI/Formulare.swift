@@ -207,7 +207,7 @@ struct SheetRahmen<Zusatz: View, Inhalt: View, Fuss: View>: View {
         }
         .background(Design.erhoeht)
         .presentationBackground(Design.erhoeht)
-        .tint(Design.akzentFuellung)   // Schalter, Fokusringe und Auswahlfarben im Sheet sind Indigo wie in den Einstellungen (nicht Systemblau)
+        .tint(Design.schalter)   // Schalter, Fokusringe und Auswahlfarben im Sheet wie in den Einstellungen (nicht Systemblau)
     }
 
     private var kopf: some View {
@@ -373,7 +373,7 @@ struct SegmentSchalter<ID: Hashable>: View {
     var body: some View {
         SegmentReiter(eintraege, auswahl: $auswahl, minBreite: 52)   // gleich breite Segmente: alle Schalter wirken gleich lang
             .padding(3)
-            .background(Capsule().fill(Design.hoverFlaeche))
+            .background(Kapsel().fill(Design.hoverFlaeche))
             .fixedSize()
             .accessibilityElement(children: .contain)
             .accessibilityLabel(titel)

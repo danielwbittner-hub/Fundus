@@ -80,7 +80,7 @@ struct EckGriffe: View {
     private func knopf(_ ecke: Ecke) -> some View {
         let aktiv = ueber == ecke || start != nil
         return Circle()
-            .fill(ruhig ? Design.erhoeht : Design.text.aufFuellung)   // weiß wie üblich: trennt sich von dunklen Flächen, der Ring von hellen
+            .fill(ruhig ? Design.erhoeht : Color.white)   // weiß wie üblich: trennt sich von dunklen Flächen, der Ring von hellen
             .overlay(Circle().strokeBorder(farbe, lineWidth: 1.5 * skala))
             .frame(width: 10 * skala, height: 10 * skala)
             .opacity(ruhig && !aktiv ? 0.3 : 1)
@@ -308,6 +308,7 @@ struct KarteAnsicht: View, Equatable {
     @State private var letzteTrans: CGSize = .zero
     @State private var hover = false
     @GestureState private var zieht = false   // gerade am Ziehen: die Karte hebt sich ab und federt beim Ablegen zurück
+    @Environment(\.leinwandStatisch) private var statisch
     @State private var ordnerInhalt: [OrdnerInhalt.Eintrag] = []
     @State private var ordnerGeladen = false   // der Export startet keine Aufgaben: dort bleibt der Inhalt ungelesen
     @State private var ordnerAnzahl = 0
@@ -380,6 +381,9 @@ struct KarteAnsicht: View, Equatable {
                     .transition(.opacity)
                 }
             }
+            .overlay(alignment: .bottomLeading) {   // in der Ecke: in der Mitte der Kante enden die Verbindungslinien
+                if intern, !statisch, let tag = e.wiedervorlage { WiedervorlageSchild(tag: tag).offset(x: 14, y: 10) }   // nie auf Folien oder im Export
+            }
             .hoverAnimation(value: hoverAn)
             .contentShape(Rectangle())
             .onHover { hover = $0 }
@@ -411,8 +415,8 @@ struct KarteAnsicht: View, Equatable {
         let m = leistenMass
         return HStack(spacing: 2) {
             if !e.defekt {
-                IconKnopf(symbol: e.istWeblink ? "safari" : "arrow.up.forward.app",
-                          titel: e.istWeblink ? "Im Browser öffnen" : (e.istOrdnerRef ? "Im Finder öffnen" : "Öffnen"),
+                IconKnopf(symbol: e.istMail ? "envelope" : (e.istWeblink ? "safari" : "arrow.up.forward.app"),
+                          titel: e.istMail ? "In Mail öffnen" : (e.istWeblink ? "Im Browser öffnen" : (e.istOrdnerRef ? "Im Finder öffnen" : "Öffnen")),
                           groesse: .klein) { app.oeffne(e) }
                 if e.istDatei, m.knoepfe > Schnellleiste.kurz {
                     IconKnopf(symbol: "folder", titel: "Im Finder zeigen", groesse: .klein) { app.zeigeImFinder(e) }
@@ -426,10 +430,10 @@ struct KarteAnsicht: View, Equatable {
             if !e.defekt { ZiehGriff(weblink: e.istWeblink) { ziehAnbieter() } }
         }
         .padding(3)
-        .background(Capsule().fill(Design.flaeche.opacity(0.74)))   // hält die Symbole über jedem Vorschaubild lesbar
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Design.kontur, lineWidth: 1))
-        .shadow(color: .black.opacity(0.14), radius: 4, y: 1)
+        .background(Kapsel().fill(Design.flaeche.opacity(0.74)))   // hält die Symbole über jedem Vorschaubild lesbar
+        .background(.regularMaterial, in: Kapsel())
+        .overlay(Kapsel().strokeBorder(Design.kontur, lineWidth: 1))
+        .shadow(color: .black.opacity(Design.schlicht ? 0 : 0.14), radius: 4, y: 1)
         .scaleEffect(m.skala, anchor: .topTrailing)
         .padding(.top, Schnellleiste.randOben).padding(.trailing, Schnellleiste.randRechts)
     }
@@ -505,7 +509,7 @@ struct KarteAnsicht: View, Equatable {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(e.defekt ? Design.status.warnung : ordnerFarbe)
                 Text(e.name)
-                    .font(.system(size: app.szOrdnerTitel, weight: .semibold)).foregroundStyle(Design.text.primaer)
+                    .font(Design.font(app.szOrdnerTitel, .semibold)).foregroundStyle(Design.text.primaer)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
             }
@@ -518,7 +522,7 @@ struct KarteAnsicht: View, Equatable {
                 } else if !ordnerGeladen {
                     EmptyView()   // lieber nichts als ein falsches „leer“
                 } else if ordnerInhalt.isEmpty {
-                    Text("leer").font(.system(size: app.szOrdnerInhalt)).foregroundStyle(Design.text.sekundaer)
+                    Text("leer").font(Design.font(app.szOrdnerInhalt)).foregroundStyle(Design.text.sekundaer)
                 } else {
                     ForEach(ordnerInhalt.prefix(sichtbareZeilen)) { kind in
                         OrdnerInhaltZeile(e: e, kind: kind, farbe: ordnerFarbe)
@@ -585,9 +589,9 @@ struct KarteAnsicht: View, Equatable {
                         if let bild = linkVorschauBild {
                             Image(nsImage: bild).resizable().aspectRatio(contentMode: .fit)
                                 .frame(width: 15, height: 15)
-                                .clipShape(RoundedRectangle(cornerRadius: 3))
+                                .clipShape(RoundedRectangle(cornerRadius: Design.schlicht ? 0 : 3))
                         } else {
-                            Image(systemName: "globe").font(.system(size: 13, weight: .medium))
+                            Image(systemName: e.istMail ? "envelope" : "globe").font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(linkAkzent)
                         }
                     }
@@ -598,7 +602,7 @@ struct KarteAnsicht: View, Equatable {
                         .foregroundStyle(Design.text.tertiaer)
                 }
                 Text(e.name)
-                    .font(.system(size: app.szDateiname, weight: .medium)).foregroundStyle(Design.text.primaer)
+                    .font(Design.font(app.szDateiname, .medium)).foregroundStyle(Design.text.primaer)
                     .lineLimit(2).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                 if intern, !e.kommentar.isEmpty {
@@ -663,7 +667,7 @@ struct KarteAnsicht: View, Equatable {
                 if intern, let m = markierungsFarbe { Circle().fill(m).frame(width: 7, height: 7) }
                 // Umbruchstellen (Zero-Width-Space) hinter „_“ und „-“: lange Namen brechen dort, nicht mitten in der Endung.
                 Text(e.name.replacingOccurrences(of: "_", with: "_\u{200B}").replacingOccurrences(of: "-", with: "-\u{200B}"))
-                    .font(.system(size: app.szDateiname, weight: .medium))
+                    .font(Design.font(app.szDateiname, .medium))
                     .foregroundStyle(Design.text.primaer)
                     .lineLimit(2).truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
@@ -724,13 +728,14 @@ struct KarteAnsicht: View, Equatable {
             Divider()
             Button("Von der Pinnwand entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
         } else if e.istWeblink {
-            Button("Im Browser öffnen") { app.oeffne(e) }
+            Button(e.istMail ? "In Mail öffnen" : "Im Browser öffnen") { app.oeffne(e) }
             Button("Adresse kopieren") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(e.pfad, forType: .string)
             }
             Button("Link bearbeiten…") { app.starteLinkBearbeiten(e.id) }
-            Button("Vorschau neu laden") { app.ladeLinkVorschauNeu(e.id) }
+            if !e.istMail { Button("Vorschau neu laden") { app.ladeLinkVorschauNeu(e.id) } }
+            WiedervorlageMenue(app: app, e: e)
             AufBoardMenue(app: app, element: .karte(e.id))
             Divider()
             Button("Entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
@@ -738,6 +743,7 @@ struct KarteAnsicht: View, Equatable {
             Button("Im Finder öffnen") { app.oeffne(e) }
             Button("Inhalt neu einlesen") { app.neuIndiziere(e.id); Task { await ladeOrdnerInhalt() } }
             pfadMenue
+            WiedervorlageMenue(app: app, e: e)
             AufBoardMenue(app: app, element: .karte(e.id))
             Divider()
             Button("Von der Pinnwand entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
@@ -746,6 +752,7 @@ struct KarteAnsicht: View, Equatable {
             Button("Im Finder anzeigen") { app.zeigeImFinder(e) }
             Button("Öffnen mit…") { app.oeffneMit(e) }
             pfadMenue
+            WiedervorlageMenue(app: app, e: e)
             AufBoardMenue(app: app, element: .karte(e.id))
             Divider()
             Button("Neu verknüpfen…") {
@@ -776,7 +783,7 @@ private struct KarteZugaenglichkeit: ViewModifier {
     let e: Eintrag
     let markiert: Bool
 
-    private var art: String { e.istWeblink ? "Link" : (e.istOrdnerRef ? "Finder-Ordner" : e.endung.uppercased()) }
+    private var art: String { e.istMail ? "E-Mail" : e.istWeblink ? "Link" : (e.istOrdnerRef ? "Finder-Ordner" : e.endung.uppercased()) }
 
     @ViewBuilder func body(content: Content) -> some View {
         if e.istKanban {   // die Karten im Board und „Board öffnen“ bleiben einzeln erreichbar
@@ -794,9 +801,10 @@ private struct KarteZugaenglichkeit: ViewModifier {
     private func datei(_ content: Content) -> some View {
         content
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(e.defekt ? "\(e.name), \(art), Datei fehlt" : "\(e.name), \(art)")
+            .accessibilityLabel((e.defekt ? "\(e.name), \(art), Datei fehlt" : "\(e.name), \(art)")
+                                + (e.wiedervorlage.map { ", Wiedervorlage \(KanbanFaellig.kurz($0))" } ?? ""))
             .accessibilityAddTraits(markiert ? .isSelected : [])
-            .accessibilityAction(named: e.istWeblink ? "Im Browser öffnen" : "Öffnen") { app.oeffne(e) }
+            .accessibilityAction(named: e.istMail ? "In Mail öffnen" : e.istWeblink ? "Im Browser öffnen" : "Öffnen") { app.oeffne(e) }
             .accessibilityAction(named: "Im Finder zeigen") { if e.istDatei { app.zeigeImFinder(e) } }
             .accessibilityAction(named: "Schlagwort hinzufügen") { app.einzelAuswahl(.karte(e.id)); app.fokusSchlagwort = e.id }
     }
@@ -838,7 +846,7 @@ struct OrdnerInhaltZeile: View {
                 Image(systemName: kind.istOrdner ? "folder" : "doc")
                     .font(.system(size: CGFloat(app.szOrdnerInhalt) * 0.86))
                     .foregroundStyle(kind.istOrdner ? farbe : Design.text.sekundaer)
-                Text(kind.name).font(.system(size: app.szOrdnerInhalt)).foregroundStyle(Design.text.primaer)
+                Text(kind.name).font(Design.font(app.szOrdnerInhalt)).foregroundStyle(Design.text.primaer)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 Image(systemName: kind.istOrdner ? "arrow.up.forward.square" : "arrow.up.forward.app")
@@ -867,7 +875,7 @@ enum OrdnerKapsel {
     static let kapselHoehe: CGFloat = 36
 
     static func breite(name: String, symbol: Bool, zaehler: Int, schriftgroesse: Double) -> CGFloat {
-        let schrift = NSFont.systemFont(ofSize: CGFloat(schriftgroesse), weight: .semibold)
+        let schrift = Design.nsFont(CGFloat(schriftgroesse), .semibold)
         let text = min(ceil((name as NSString).size(withAttributes: [.font: schrift]).width), 240)
         let ziffern = CGFloat(String(zaehler).count)
         // Ränder 2 × 12 · Pfeil 8 · Ordner 17 oder gewähltes Symbol 20 · Name · Zähler-Chip (2 × 6 + Ziffern) · 3 Abstände 8 · Reserve 8
@@ -943,12 +951,12 @@ struct OrdnerAnsicht: View, Equatable {
 
             if bearbeite {
                 TextField("Name", text: $nameEntwurf)
-                    .textFieldStyle(.plain).font(.system(size: app.szOrdnerTitel, weight: .semibold))
+                    .textFieldStyle(.plain).font(Design.font(app.szOrdnerTitel, .semibold))
                     .foregroundStyle(Design.text.primaer).focused($fokus)
                     .onSubmit(commitName)
                     .frame(maxWidth: 180)
             } else {
-                Text(o.name).font(.system(size: app.szOrdnerTitel, weight: .semibold)).foregroundStyle(Design.text.primaer)
+                Text(o.name).font(Design.font(app.szOrdnerTitel, .semibold)).foregroundStyle(Design.text.primaer)
                     .lineLimit(1).truncationMode(.tail)   // bricht nie mitten im Wort um; die Kopfzeile bleibt eine Zeile
                     .onTapGesture(count: 2) { starteBearbeiten() }
                     .help(o.name)
@@ -959,7 +967,7 @@ struct OrdnerAnsicht: View, Equatable {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(farbe.opacity(0.10))
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16))
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: Design.schlicht ? 0 : 16, topTrailingRadius: Design.schlicht ? 0 : 16))
         .overlay(alignment: .bottom) { Rectangle().fill(farbe.opacity(0.18)).frame(height: 1) }
         .contentShape(Rectangle())
         .gesture(ziehGeste)   // Titel ziehen = Ordner verschieben
@@ -972,14 +980,14 @@ struct OrdnerAnsicht: View, Equatable {
         return HStack(spacing: 8) {
             pfeil("chevron.right", "Mappe ausklappen")
             kennzeichen(groesse: 13)
-            Text(o.name).font(.system(size: app.szOrdnerTitel, weight: .semibold)).foregroundStyle(Design.text.primaer)
+            Text(o.name).font(Design.font(app.szOrdnerTitel, .semibold)).foregroundStyle(Design.text.primaer)
                 .lineLimit(1)
             Chip.zaehler(app.mitgliederZahl(o.id), stil: .farbe(farbe), groesse: .klein)
         }
         .padding(.horizontal, 12)
         .frame(width: breite, height: OrdnerKapsel.kapselHoehe)
-        .background(Capsule().fill(Design.flaeche))
-        .overlay(Capsule().strokeBorder(markiert ? Design.akzent : farbe.opacity(0.5), lineWidth: markiert ? 2 : 1))
+        .background(Kapsel().fill(Design.flaeche))
+        .overlay(Kapsel().strokeBorder(markiert ? Design.akzent : farbe.opacity(0.5), lineWidth: markiert ? 2 : 1))
         .shadow(color: Design.akzent.opacity(markiert ? 0.28 : 0), radius: markiert ? 9 : 0)
         .schatten(.ruhend)
         .federAnimation(value: markiert)
@@ -1076,8 +1084,8 @@ struct BereichsTitel<Inhalt: View>: View {
             inhalt()
         }
         .padding(.horizontal, 11).padding(.vertical, 6)
-        .background(Capsule().fill(Design.flaeche))
-        .overlay(Capsule().strokeBorder(Design.kontur, lineWidth: 1))
+        .background(Kapsel().fill(Design.flaeche))
+        .overlay(Kapsel().strokeBorder(Design.kontur, lineWidth: 1))
         .schatten(.ruhend)
     }
 }
@@ -1134,13 +1142,14 @@ struct RahmenAnsicht: View, Equatable {
                     .onTapGesture(count: 2) { starteBearbeiten() }
             }
         }
-        .contentShape(Capsule())
+        .contentShape(Kapsel())
         .gesture(ziehGeste)
         .onTapGesture { app.aktiverRahmen = r.id }
         .help("Ziehen verschiebt den Bereich · ⌥ (Option) halten, um ihn an der ganzen Fläche zu fassen")
         .contextMenu {
             Button("Hierher springen") { app.springeZuRahmen(r.id) }
             Button("Ab hier präsentieren") { app.startePraesentation(ab: r.id) }
+            Button("Link kopieren") { app.kopiereBereichLink(r.id) }
             Button("Umbenennen") { starteBearbeiten() }
             Menu("Farbe") {
                 ForEach(0..<Design.objektFarben.count, id: \.self) { i in
@@ -1176,7 +1185,7 @@ struct RahmenAnsicht: View, Equatable {
 /// Umriss eines Notizzettels: weich abgerundet, unten rechts die umgeknickte Ecke abgeschnitten.
 struct ZettelForm: Shape {
     static let ecke: CGFloat = 14
-    var radius: CGFloat = 6
+    var radius: CGFloat = Design.schlicht ? 0 : 6
 
     func path(in r: CGRect) -> Path {
         let e = Self.ecke
@@ -1226,7 +1235,7 @@ struct NotizAnsicht: View, Equatable {
         default: return .regular     // Text
         }
     }
-    private var schrift: Font { .system(size: schriftGroesse, weight: schriftGewicht) }
+    private var schrift: Font { Design.font(schriftGroesse, schriftGewicht) }
 
     var body: some View {
         // Post-it: immer als Papier gefüllt, mit weichem Schatten. Freier Text: rahmenlos, Fläche und Ring nur bei Auswahl.
@@ -1425,6 +1434,8 @@ struct AblegeZiel: DropDelegate {
         let textAnbieter = info.itemProviders(for: [UTType.plainText])
         guard !dateiAnbieter.isEmpty || !urlAnbieter.isEmpty || !textAnbieter.isEmpty else { return false }
         let basis = nachLeinwand(info.location)
+        // Mail aus Apple Mail: Adresse und Betreff stehen in der Zieh-Ablage; die mitgebotene .eml und der Text bleiben außen vor.
+        if app.legeMailsAb(NSPasteboard(name: .drag), an: basis) { return true }
 
         let dateien = URLSammler()
         let links = URLSammler()

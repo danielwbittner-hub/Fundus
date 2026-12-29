@@ -22,9 +22,20 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.4</string>
+	<string>1.5</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>de.dwbkd.fundus.leinwand</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(FUNDUS_URL_SCHEMA)</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
-	<string>7</string>
+	<string>8</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppTransportSecurity</key>
@@ -32,8 +43,10 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<false/>
 	</dict>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>FUNDUS liest die in Mail markierte Nachricht oder die offene Seite in Safari bzw. Chrome, wenn du die Schnellablage auslöst, und rendert auf Wunsch Seitenvorschauen mit InDesign.</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>dwbkd</string>
+	<string>© 2026 dwbkd · Daniel W. Bittner · GPL-3.0</string>
 	<key>NSServices</key>
 	<array>
 		<dict>

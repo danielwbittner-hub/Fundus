@@ -66,7 +66,7 @@ struct ReiterLeiste: View {
         .padding(4)
         .federAnimation(value: app.aktivBoard)
         .federAnimation(value: app.aktivesKanban)
-        .paneel(in: Capsule(), dicht: true)
+        .paneel(in: Kapsel(), dicht: true)
         .chromeFlaeche("reiter")
     }
 
@@ -99,7 +99,7 @@ struct ReiterAnsicht: View {
                 .focused($fokus).frame(width: 120)
                 .onSubmit(commit)
                 .padding(.horizontal, Design.abstand.m).padding(.vertical, 6)
-                .background(Capsule().fill(Design.akzentTint))
+                .background(Kapsel().fill(Design.akzentTint))
         } else {
             ReiterKapsel(aktiv: app.aktivBoard == b.id && !app.kanbanAktiv, raum: raum, aktion: { app.wechsleBoard(b.id) }) {
                 Text(b.name).lineLimit(1).truncationMode(.tail)
@@ -110,6 +110,7 @@ struct ReiterAnsicht: View {
             .contextMenu {
                 Button("Umbenennen") { starte() }
                 Button("Duplizieren") { app.dupliziereLeinwand(b.id) }
+                Button("Link kopieren") { app.kopiereLeinwandLink(b.id) }
                 if app.boards.count > 1 {
                     Divider()
                     Button("Leinwand löschen …", role: .destructive) { app.frageLeinwandLoeschen(b.id) }
@@ -147,7 +148,7 @@ private struct KanbanReiter: View {
                 .onSubmit { app.benenneKanban(b.id, entwurf); bearbeite = false }
                 .onExitCommand { bearbeite = false }
                 .padding(.horizontal, Design.abstand.m).padding(.vertical, 6)
-                .background(Capsule().fill(Design.akzentTint))
+                .background(Kapsel().fill(Design.akzentTint))
         } else {
             ReiterKapsel(aktiv: app.aktivesKanban == b.id, raum: raum, aktion: { app.zeigeKanban(b.id) }) {
                 HStack(spacing: 5) {
@@ -210,11 +211,11 @@ private struct SuchKapsel: View {
                 }
             }
             .foregroundStyle(hover ? Design.text.primaer : Design.text.sekundaer)
-            .contentShape(Capsule())
-            .contentShape(.focusEffect, Capsule())
+            .contentShape(Kapsel())
+            .contentShape(.focusEffect, Kapsel())
         }
         .buttonStyle(.plain)
-        .paneel(in: Capsule(), dicht: true)
+        .paneel(in: Kapsel(), dicht: true)
         .onHover { hover = $0 }
         .hoverAnimation(value: hover)
         .chromeFlaeche("suche")
@@ -236,11 +237,11 @@ private struct DefektChip: View {
             Chip("\(n)", symbol: "exclamationmark.triangle.fill", stil: .warnung)
                 .padding(.horizontal, Design.abstand.s)
                 .frame(height: Chrome.kopfHoehe)
-                .contentShape(Capsule())
-                .contentShape(.focusEffect, Capsule())
+                .contentShape(Kapsel())
+                .contentShape(.focusEffect, Kapsel())
         }
         .buttonStyle(.plain)
-        .paneel(in: Capsule(), dicht: true)
+        .paneel(in: Kapsel(), dicht: true)
         .help("Defekte Verknüpfungen reparieren")
         .accessibilityLabel("\(n) defekte Verknüpfungen reparieren")
         .chromeFlaeche("defekt")
@@ -309,7 +310,7 @@ private struct AnsichtGruppe: View {
             MenueKnopf(symbol: "ellipsis", titel: "Mehr") { mehrMenue }
         }
         .padding(4)
-        .paneel(in: Capsule(), dicht: true)
+        .paneel(in: Kapsel(), dicht: true)
         .chromeFlaeche("ansicht")
     }
 
@@ -370,7 +371,7 @@ struct FilterPille: View {
             .buttonStyle(.plain).help("Filter aufheben").accessibilityLabel("Filter aufheben")
         }
         .padding(.horizontal, Design.abstand.l).frame(height: Chrome.pilleHoehe)
-        .paneel(in: Capsule(), dicht: true)
+        .paneel(in: Kapsel(), dicht: true)
         .chromeFlaeche("filter")
     }
 }
@@ -388,11 +389,11 @@ struct SymbolfilterPille: View {
                 Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Design.text.sekundaer)
             }
             .padding(.horizontal, Design.abstand.l).frame(height: Chrome.pilleHoehe)
-            .contentShape(Capsule())
-            .contentShape(.focusEffect, Capsule())
+            .contentShape(Kapsel())
+            .contentShape(.focusEffect, Kapsel())
         }
         .buttonStyle(.plain)
-        .paneel(in: Capsule(), dicht: true)
+        .paneel(in: Kapsel(), dicht: true)
         .help("Symbolfilter aufheben")
         .accessibilityLabel("Symbolfilter aufheben")
         .chromeFlaeche("symbolfilter")
@@ -428,7 +429,7 @@ struct ErgebnisZeile: View {
     @State private var hover = false
 
     private var symbol: String {
-        if e.istWeblink { return "globe" }
+        if e.istWeblink { return e.istMail ? "envelope" : "globe" }
         if e.istOrdnerRef { return "folder.fill" }
         return e.kategorie.symbol
     }

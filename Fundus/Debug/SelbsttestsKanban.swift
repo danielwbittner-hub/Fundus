@@ -36,9 +36,10 @@ extension Selbsttests {
             var f: [String] = []
             let karten = app.eintraege, notizen = app.notizen, zaehler = zaehlen(kontext.db)
 
+            NSApp.activate(ignoringOtherApps: true); fenster.makeKeyAndOrderFront(nil); await warte()   // der Tasten-Monitor hört nur auf das vordere Fenster
             app.auswahl = .karte(karte.id)
             await ruecktaste()
-            if app.loeschKandidat == nil { f.append("Gegenprobe: die Rücktaste wirkt auf der Leinwand nicht") }
+            if app.loeschKandidat == nil { f.append("Gegenprobe: die Rücktaste wirkt auf der Leinwand nicht" + (fenster.isKeyWindow ? "" : " (Testfenster ohne Tastaturfokus)")) }
             app.loeschKandidat = nil
             await warte()
 

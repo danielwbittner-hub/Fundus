@@ -17,6 +17,7 @@ final class AppModell: ObservableObject {
     @Published var verbindungen: [Verbindung] = []
     @Published var rahmenListe: [Rahmen] = []      // übergeordnete Bereiche (hinter allem)
     @Published var aktiverRahmen: Int? = nil       // in der Bereichs-Navigation hervorgehoben
+    @Published var wiedervorlagenAlle: [Wiedervorlage] = []   // alle Leinwände, Stand beim letzten Laden
     @Published var optionAktiv = false             // ⌥ gedrückt → Bereichsrahmen verschiebbar
     @Published var spaceAktiv = false              // Leertaste gedrückt → Leinwand schwenken (statt Rahmenauswahl)
     var spaceGezogen = false                       // wurde während des Haltens geschwenkt? (unterdrückt QuickLook)
@@ -60,6 +61,7 @@ final class AppModell: ObservableObject {
     var paletteBedeutung: [GlobalTreffer] { get { paletteSuche.bedeutung } set { paletteSuche.bedeutung = newValue } }
     private var palToken = 0
     private var nachLadenZentriere: Int? = nil   // Karte, die nach Board-Wechsel zentriert wird
+    private var nachLadenBereich: Int? = nil     // ebenso ein Bereich (Link)
     @Published var auswahl: Auswahl? = nil
     @Published var markierung: Set<Auswahl> = []      // Mehrfachauswahl (Rahmen-Markierung)
     @Published var loeschKandidat: Auswahl? = nil
@@ -74,7 +76,7 @@ final class AppModell: ObservableObject {
     @Published var zeigeKuerzel = false               // Tastaturbefehl-Übersicht
     @Published var zeigeHilfe = false                 // Hilfe/Anleitung (Menü „Hilfe")
     @Published var zeigeHaftung = false               // Haftungsausschluss beim ersten Start
-    @Published var zeigeNeu = false                   // „Neu in FUNDUS 1.4“ (einmalig nach dem Update, danach im Hilfe-Menü)
+    @Published var zeigeNeu = false                   // „Neu in FUNDUS 1.5“ (einmalig nach dem Update, danach im Hilfe-Menü)
     @Published var einstellungenZiel: String?         // Gruppe, zu der das Einstellungsfenster beim Öffnen scrollt (`EinstellungenView` leert es)
     @Published var zeigeReparatur = false             // Panel für defekte Verknüpfungen
     @Published var zeigeGesundheit = false            // Gesundheits-Check (Dubletten, tote Links, fehlende Dateien)
@@ -103,7 +105,7 @@ final class AppModell: ObservableObject {
     private var sammelt = false                       // unterdrückt verschachtelte Schnappschüsse
     /// Die Leinwand, deren Inhalt `eintraege` & Co. gerade zeigen. Zwischen `wechsleBoard` und dem Ende des Ladens ist `aktivBoard` schon die
     /// neue, der Stapel aber noch der alte: Ein Widerrufen würde dann den Inhalt der alten Leinwand in die neue schreiben.
-    private var geladenesBoard = 0
+    private(set) var geladenesBoard = 0
     /// Notiz, für deren laufende Bearbeitung schon ein Widerrufen-Schritt angelegt ist (ein Schritt je Bearbeitung, nicht je Tastendruck).
     private var notizTextSchritt: Int?
 
@@ -281,6 +283,11 @@ final class AppModell: ObservableObject {
             UserDefaults.standard.set(erscheinung.rawValue, forKey: "erscheinung")
             wendeErscheinungAn()
         }
+    }
+
+    /// „Standard“ oder „Schlicht“ (wie dwbkd.de). Die Fenster bauen sich beim Wechsel neu auf (`.id(app.gestaltung)`).
+    @Published var gestaltung: Gestaltung = Design.stil {
+        didSet { Design.stil = gestaltung; UserDefaults.standard.set(gestaltung.rawValue, forKey: "gestaltung") }
     }
 
     /// Setzt das App-Erscheinungsbild (wirkt auf Fenster, Dialoge, Karten).
@@ -502,6 +509,7 @@ final class AppModell: ObservableObject {
         guard let ablage else { return }
         let board = aktivBoard
         let b = await ablage.ladeBoard(board)
+        wiedervorlagenAlle = await ablage.wiedervorlagen()
         geladenesBoard = board
         eintraege = b.eintraege
         ordnerListe = b.ordner
@@ -516,6 +524,10 @@ final class AppModell: ObservableObject {
             nachLadenZentriere = nil
             // Nach dem Layout zentrieren (Leinwandgröße steht evtl. erst dann).
             DispatchQueue.main.async { [weak self] in self?.zentriere(ziel) }
+        }
+        if let bereich = nachLadenBereich {
+            nachLadenBereich = nil
+            DispatchQueue.main.async { [weak self] in self?.springeZuRahmen(bereich) }
         }
     }
 
@@ -728,11 +740,11 @@ final class AppModell: ObservableObject {
     }
 
     /// Einen fallengelassenen Web-Link (nicht aus dem Dateisystem) ablegen.
-    func legeWeblinkAb(_ adresse: String, an punkt: CGPoint) {
+    func legeWeblinkAb(_ adresse: String, an punkt: CGPoint, titel vorgabe: String? = nil) {
         guard let ablage else { return }
         let sauber = Self.normalisiereAdresse(adresse)
         guard !sauber.isEmpty else { return }
-        let titel = URL(string: sauber)?.host?.replacingOccurrences(of: "www.", with: "") ?? sauber
+        let titel = vorgabe ?? URL(string: sauber)?.host?.replacingOccurrences(of: "www.", with: "") ?? sauber
         merke()
         let board = aktivBoard
         Task {
@@ -740,8 +752,27 @@ final class AppModell: ObservableObject {
             else { return }
             eintraege.append(e)
             anreichern(e, ocr: false)
-            holeWebMeta(e.id, adresse: sauber, autoTitel: true)
+            if !e.istMail { holeWebMeta(e.id, adresse: sauber, autoTitel: vorgabe == nil) }   // ein mitgegebener Titel bleibt
         }
+    }
+
+    /// Mails aus Apple Mail: je Element der Ablage die `message:`-Adresse und der Betreff.
+    static func mails(aus pb: NSPasteboard) -> [(adresse: String, titel: String)] {
+        (pb.pasteboardItems ?? []).compactMap { element in
+            guard let adresse = element.string(forType: .URL), Eintrag.istMailAdresse(adresse) else { return nil }
+            let betreff = element.string(forType: NSPasteboard.PasteboardType("public.url-name"))?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (adresse, betreff.isEmpty ? "E-Mail" : betreff)
+        }
+    }
+
+    /// Legt für jede Mail in der Ablage eine Karte an. false = keine Mail dabei.
+    func legeMailsAb(_ pb: NSPasteboard, an punkt: CGPoint) -> Bool {
+        let mails = Self.mails(aus: pb)
+        for (i, m) in mails.enumerated() {
+            legeWeblinkAb(m.adresse, an: CGPoint(x: punkt.x + Double(i) * 26, y: punkt.y + Double(i) * 26), titel: m.titel)
+        }
+        return !mails.isEmpty
     }
 
     func bearbeiteWeblink(_ id: Int, adresse rohAdresse: String, titel: String, kommentar: String) {
@@ -792,7 +823,7 @@ final class AppModell: ObservableObject {
     static func normalisiereAdresse(_ roh: String) -> String {
         var s = roh.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return "" }
-        if !s.contains("://") { s = "https://" + s }
+        if !s.contains("://"), !Eintrag.istMailAdresse(s) { s = "https://" + s }
         return s
     }
 
@@ -922,6 +953,8 @@ final class AppModell: ObservableObject {
     /// als passende Objekte auf der Leinwand ablegen.
     @discardableResult
     func verarbeitePasteboard(_ pb: NSPasteboard, an ziel: CGPoint) -> Bool {
+        // Mail (Einfügen, Dienst) – vor den Dateien, sonst käme zusätzlich die .eml mit.
+        if legeMailsAb(pb, an: ziel) { return true }
         // 1) Datei(en) → Referenz(en)
         if let urls = pb.readObjects(forClasses: [NSURL.self],
                                      options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
@@ -1007,7 +1040,7 @@ final class AppModell: ObservableObject {
         let tagText = e.tags.isEmpty ? "" : e.tags + "\n"
         // Weblink: Titel + Adresse + Kommentar durchsuchbar machen (kein Dateizugriff).
         if e.kategorie == .weblink {
-            let text = "\(tagText)\(e.name)\n\(e.pfad)\n\(e.kommentar)"
+            let text = "\(tagText)\(e.name)\n\(e.istMail ? "" : e.pfad)\n\(e.kommentar)"
             Task.detached(priority: .utility) {
                 await ablage.setzeInhalt(e.id, name: e.name, inhalt: text)
                 await semantik?.aktualisiere(karte: e.id)
@@ -2115,7 +2148,7 @@ final class AppModell: ObservableObject {
     func starteGesundheitsCheck() {
         gesundheitLaeuft = true
         let snap = eintraege                       // Wert-Schnappschuss für den Hintergrund
-        let links = eintraege.filter { $0.istWeblink }
+        let links = eintraege.filter { $0.istWeblink && !$0.istMail }   // Mail-Verknüpfungen sind nicht per Netz prüfbar
         linkToken += 1
         let token = linkToken
         Task {
@@ -2236,6 +2269,17 @@ final class AppModell: ObservableObject {
         } else {
             nachLadenZentriere = id
             wechsleBoard(board)
+        }
+    }
+
+    /// Zu einem Bereich (auch auf einer anderen Leinwand): Leinwand wechseln, dann einpassen.
+    func zeigeBereich(boardID: Int, rahmenID: Int) {
+        verlasseKanban()
+        if boardID == aktivBoard, boardID == geladenesBoard {
+            springeZuRahmen(rahmenID)
+        } else {
+            nachLadenBereich = rahmenID
+            wechsleBoard(boardID)
         }
     }
 
