@@ -6,17 +6,26 @@ struct WiedervorlageMenue: View {
     let e: Eintrag
 
     var body: some View {
-        Menu("Wiedervorlage") {
-            Button("Morgen") { app.setzeWiedervorlage(e.id, in: DateComponents(day: 1)) }
-            Button("In 3 Tagen") { app.setzeWiedervorlage(e.id, in: DateComponents(day: 3)) }
-            Button("In 1 Woche") { app.setzeWiedervorlage(e.id, in: DateComponents(day: 7)) }
-            Button("In 2 Wochen") { app.setzeWiedervorlage(e.id, in: DateComponents(day: 14)) }
-            Button("In 1 Monat") { app.setzeWiedervorlage(e.id, in: DateComponents(month: 1)) }
-            Button("Datum wählen…") { app.waehleWiedervorlage(e.id) }
-            if e.wiedervorlage != nil {
-                Divider()
-                Button("Erledigt (Datum entfernen)") { app.setzeWiedervorlage(e.id, nil) }
-            }
+        Menu("Wiedervorlage") { WiedervorlageWahl(app: app, ids: [e.id], mitDatum: e.wiedervorlage != nil) }
+    }
+}
+
+/// Die Einträge dieses Menüs – für eine Karte oder alle markierten.
+struct WiedervorlageWahl: View {
+    let app: AppModell
+    let ids: [Int]
+    let mitDatum: Bool
+
+    var body: some View {
+        Button("Morgen") { app.setzeWiedervorlage(ids, in: DateComponents(day: 1)) }
+        Button("In 3 Tagen") { app.setzeWiedervorlage(ids, in: DateComponents(day: 3)) }
+        Button("In 1 Woche") { app.setzeWiedervorlage(ids, in: DateComponents(day: 7)) }
+        Button("In 2 Wochen") { app.setzeWiedervorlage(ids, in: DateComponents(day: 14)) }
+        Button("In 1 Monat") { app.setzeWiedervorlage(ids, in: DateComponents(month: 1)) }
+        Button("Datum wählen…") { app.waehleWiedervorlage(ids) }
+        if mitDatum {
+            Divider()
+            Button("Erledigt (Datum entfernen)") { app.setzeWiedervorlage(ids, nil) }
         }
     }
 }
@@ -47,20 +56,37 @@ struct WiedervorlageSchild: View {
     }
 }
 
-/// Fällige Wiedervorlagen als Abschnitt einer Seitenleiste; ohne Einträge unsichtbar.
+/// Wiedervorlagen als Abschnitt einer Seitenleiste: die fälligen offen, die späteren auf Klick. Ohne Daten unsichtbar.
 struct WiedervorlagenAbschnitt: View {
     @EnvironmentObject var app: AppModell
     var titel = "Wiedervorlage"
     var heute = Date()
+    @State private var spaetereOffen = false
 
     var body: some View {
-        let liste = app.faelligeWiedervorlagen(heute: heute)
-        if !liste.isEmpty {
+        let alle = app.alleWiedervorlagen()
+        let bis = KanbanFaellig.horizont(heute: heute)
+        let faellig = alle.filter { $0.tag <= bis }, spaeter = alle.filter { $0.tag > bis }
+        if !alle.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 Text(titel).font(Design.schrift.mikro.weight(.semibold)).foregroundStyle(Design.text.sekundaer)
                     .padding(.horizontal, Design.abstand.s).padding(.top, Design.abstand.xs)
                     .accessibilityAddTraits(.isHeader)
-                ForEach(liste) { w in zeile(w) }
+                ForEach(faellig) { w in zeile(w) }
+                if !spaeter.isEmpty {
+                    Button { spaetereOffen.toggle() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: spaetereOffen ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
+                            Text("Später (\(spaeter.count))")
+                        }
+                        .font(Design.schrift.mikro).foregroundStyle(Design.text.sekundaer)
+                        .padding(.horizontal, Design.abstand.s).padding(.vertical, 4).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Spätere Wiedervorlagen, \(spaeter.count)")
+                    .accessibilityValue(spaetereOffen ? "aufgeklappt" : "zugeklappt")
+                    if spaetereOffen { ForEach(spaeter) { w in zeile(w) } }
+                }
             }
             .padding(.bottom, Design.abstand.s)
         }

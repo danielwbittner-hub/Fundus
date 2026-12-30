@@ -308,7 +308,7 @@ extension Selbsttests {
         await a.gesamtProbeAnlegen(megabyte: 64)
 
         let fertig = SyncTestSammler<Double>()
-        let sicherung = Task.detached { () -> (ok: Bool, meldung: String) in
+        let sicherung = Task.detached { () -> (ok: Bool, meldung: String, warnung: Bool) in
             let start = Date()
             let r = Sicherung.sichere(quelle: lib, ziel: ziel, gross: false, vorschau: nil, erfasst: nil, zwischenordner: zwischen)
             fertig.add(Date().timeIntervalSince(start))

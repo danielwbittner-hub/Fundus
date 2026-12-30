@@ -34,6 +34,7 @@ enum Selbsttests {
         gruppenDesign()                 // Fundus/Debug/SelbsttestsDesign.swift
         gruppenIntegration()            // Fundus/Debug/SelbsttestsIntegration.swift
         gruppeSichern()                 // Fundus/Debug/SelbsttestsSichern.swift
+        gruppeZurueckspielen()          // zuletzt: ersetzt die Datei der Bibliothek (SelbsttestsBericht2.swift)
     }
 
     // MARK: Lauf

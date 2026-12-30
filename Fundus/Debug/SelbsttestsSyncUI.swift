@@ -195,7 +195,7 @@ extension Selbsttests {
         registriere("Sync/UI: Texte – Cloud-Hinweis in Begrüßung und Ordnerwahl, Journal-Schalter, Ort-Hinweis") {
             var fehler: [String] = []
             let t = SyncAnzeige.cloudHinweis
-            for pflicht in ["nicht für zwei Macs gleichzeitig", "FUNDUS 1.3", "Sicherung"] where !t.contains(pflicht) { fehler.append("Cloud-Hinweis ohne „\(pflicht)“") }
+            for pflicht in ["nicht für zwei Macs gleichzeitig", "dieselbe FUNDUS-Version", "Sicherung"] where !t.contains(pflicht) { fehler.append("Cloud-Hinweis ohne „\(pflicht)“") }
             if t.contains("Gern in einer Cloud") { fehler.append("alte Empfehlung noch im Text") }
             let kurz = SyncSchutz.JournalWahl.allCases.map(\.kurz)
             if Set(kurz).count != 3 || kurz.contains(where: \.isEmpty) { fehler.append("Schalter-Beschriftungen: \(kurz)") }

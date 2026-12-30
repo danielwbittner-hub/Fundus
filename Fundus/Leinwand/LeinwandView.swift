@@ -243,31 +243,35 @@ struct ObjektEbene: View, Equatable {
             ForEach(app.ordnerListe.filter {
                 app.istMarkiert(.ordner($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe))
             }) { o in
-                OrdnerAnsicht(o: o).equatable().offset(x: o.x, y: o.y)
+                OrdnerAnsicht(o: o).equatable().modifier(lage(.ordner(o.id), o.x, o.y))
                     .opacity(app.passtO(o) ? 1 : 0.16)
             }
             // Karten (in eingeklappten Ordnern verborgen)
             ForEach(app.eintraege.filter {
-                !app.istVerborgen($0) && (app.istMarkiert(.karte($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
+                !app.istVerborgen($0) && (app.istMarkiert(.karte($0.id)) || app.zugBeteiligt.contains(.karte($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
             }) { e in
                 KarteAnsicht(e: e).equatable()
                     .frame(width: e.breite, height: e.hoehe, alignment: .topLeading)
-                    .offset(x: e.x, y: e.y)
+                    .modifier(lage(.karte(e.id), e.x, e.y))
                     .opacity(app.passt(e) ? 1 : 0.16)
             }
             // Notizen ganz vorne – liegen über den Elementen
             // (in eingeklappten Ordnern verborgen)
             ForEach(app.notizen.filter {
-                !app.istVerborgenN($0) && (app.istMarkiert(.notiz($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
+                !app.istVerborgenN($0) && (app.istMarkiert(.notiz($0.id)) || app.zugBeteiligt.contains(.notiz($0.id)) || Sichtbereich.beruehrt(sicht, CGRect(x: $0.x, y: $0.y, width: $0.breite, height: $0.hoehe)))
             }) { n in
                 NotizAnsicht(n: n).equatable()
                     .frame(width: n.breite, height: n.hoehe, alignment: .topLeading)
-                    .offset(x: n.x, y: n.y)
+                    .modifier(lage(.notiz(n.id), n.x, n.y))
                     .opacity(app.passtN(n) ? 1 : 0.16)
             }
             // Beschriftungen und Lösch-Punkte der Verbindungen (ganz vorne, anklickbar)
             ForEach(app.verbindungen) { v in VerbindungPunkt(v: v, zoom: zoom, hover: hover == v.id, aktiv: $aktiv).equatable() }
         }
+    }
+
+    private func lage(_ a: Auswahl, _ x: Double, _ y: Double) -> Lage {
+        Lage(zug: app.zugBeteiligt.contains(a) ? app.zug : .ruhend, x: x, y: y)
     }
 }
 
@@ -305,7 +309,6 @@ struct KarteAnsicht: View, Equatable {
     /// Gleich, solange das Objekt gleich ist: Ein Schwenk- oder Zoomschritt der Leinwand wertet die Ansicht nicht neu aus (ihre eigenen Zustände tun es weiter).
     nonisolated static func == (a: KarteAnsicht, b: KarteAnsicht) -> Bool { a.e == b.e }
     @State private var start: CGPoint?
-    @State private var letzteTrans: CGSize = .zero
     @State private var hover = false
     @GestureState private var zieht = false   // gerade am Ziehen: die Karte hebt sich ab und federt beim Ablegen zurück
     @Environment(\.leinwandStatisch) private var statisch
@@ -393,6 +396,7 @@ struct KarteAnsicht: View, Equatable {
                 vorschauDurchsichtig = await VorschauMatte.hatTransparenz(vo.appendingPathComponent(v))
             }
             .gesture(ziehGeste)
+            .onChange(of: zieht) { _, an in if !an { app.beendeZug() } }   // auch bei abgebrochener Geste
             .onTapGesture(count: 2) { app.oeffne(e) }
             .onTapGesture(count: 1) { app.objektGetippt(.karte(e.id)) }
             .contextMenu { menue }
@@ -695,11 +699,7 @@ struct KarteAnsicht: View, Equatable {
             .updating($zieht) { _, ziehend, _ in ziehend = true }
             .onChanged { g in
                 if app.markierung.count > 1 && app.istMarkiert(.karte(e.id)) {
-                    if letzteTrans == .zero { app.beginneAktion() }
-                    let dx = (g.translation.width - letzteTrans.width) / app.zoom
-                    let dy = (g.translation.height - letzteTrans.height) / app.zoom
-                    app.verschiebeMarkierung(dx: dx, dy: dy)
-                    letzteTrans = g.translation
+                    app.ziehe(um: CGSize(width: g.translation.width / app.zoom, height: g.translation.height / app.zoom))
                 } else {
                     let s = start ?? CGPoint(x: e.x, y: e.y)
                     if start == nil {
@@ -717,8 +717,7 @@ struct KarteAnsicht: View, Equatable {
             }
             .onEnded { _ in
                 app.loescheHilfslinien()
-                if letzteTrans != .zero { letzteTrans = .zero; app.sichereMarkierung() }
-                else { start = nil; app.sichereKarte(e.id) }
+                if !app.beendeZug() { start = nil; app.sichereKarte(e.id) }
             }
     }
 
@@ -726,7 +725,7 @@ struct KarteAnsicht: View, Equatable {
         if e.istKanban {
             Button("Board öffnen") { app.oeffne(e) }
             Divider()
-            Button("Von der Pinnwand entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
+            Button("Von der Leinwand entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
         } else if e.istWeblink {
             Button(e.istMail ? "In Mail öffnen" : "Im Browser öffnen") { app.oeffne(e) }
             Button("Adresse kopieren") {
@@ -746,7 +745,7 @@ struct KarteAnsicht: View, Equatable {
             WiedervorlageMenue(app: app, e: e)
             AufBoardMenue(app: app, element: .karte(e.id))
             Divider()
-            Button("Von der Pinnwand entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
+            Button("Von der Leinwand entfernen", role: .destructive) { app.frageLoeschen(.karte(e.id)) }
         } else {
             Button("Öffnen") { app.oeffne(e) }
             Button("Im Finder anzeigen") { app.zeigeImFinder(e) }
@@ -762,7 +761,7 @@ struct KarteAnsicht: View, Equatable {
             if e.kategorie == .indesign && InDesignRender.verfuegbar {
                 Button("Seitenvorschau mit InDesign rendern") { app.rendereInDesign(e.id) }
             }
-            Button("Von der Pinnwand entfernen", role: .destructive) {
+            Button("Von der Leinwand entfernen", role: .destructive) {
                 app.frageLoeschen(.karte(e.id))
             }
         }
@@ -890,7 +889,7 @@ struct OrdnerAnsicht: View, Equatable {
     let o: Ordner
     /// Gleich, solange das Objekt gleich ist: Ein Schwenk- oder Zoomschritt der Leinwand wertet die Ansicht nicht neu aus (ihre eigenen Zustände tun es weiter).
     nonisolated static func == (a: OrdnerAnsicht, b: OrdnerAnsicht) -> Bool { a.o == b.o }
-    @State private var letzteTrans: CGSize = .zero
+    @GestureState private var zieht = false   // gerade am Ziehen
     @State private var bearbeite = false
     @State private var nameEntwurf = ""
     @FocusState private var fokus: Bool
@@ -903,6 +902,7 @@ struct OrdnerAnsicht: View, Equatable {
 
     var body: some View {
         Group { if o.eingeklappt { kompakt } else { ausgeklappt } }
+            .onChange(of: zieht) { _, an in if !an { app.beendeZug() } }   // auch bei abgebrochener Geste
             .contextMenu {
                 Button(o.eingeklappt ? "Ausklappen" : "Einklappen") { app.klappeOrdner(o.id) }
                 Button("Umbenennen") { starteBearbeiten() }
@@ -1028,21 +1028,12 @@ struct OrdnerAnsicht: View, Equatable {
     /// Titelleiste ziehen → Ordner + Mitglieder verschieben (oder ganze Markierung).
     private var ziehGeste: some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Leinwand.raum))
+            .updating($zieht) { _, ziehend, _ in ziehend = true }
             .onChanged { g in
-                let multi = app.markierung.count > 1 && app.istMarkiert(.ordner(o.id))
-                if letzteTrans == .zero { app.beginneAktion() }
-                if letzteTrans == .zero && !multi { app.einzelAuswahl(.ordner(o.id)) }
-                let dx = (g.translation.width - letzteTrans.width) / app.zoom
-                let dy = (g.translation.height - letzteTrans.height) / app.zoom
-                if multi { app.verschiebeMarkierung(dx: dx, dy: dy) }
-                else { app.verschiebeOrdner(o.id, dx: dx, dy: dy) }
-                letzteTrans = g.translation
+                if !app.istMarkiert(.ordner(o.id)) { app.einzelAuswahl(.ordner(o.id)) }   // nur einmal: sonst zeichnete jeder Schritt neu
+                app.ziehe(um: CGSize(width: g.translation.width / app.zoom, height: g.translation.height / app.zoom))
             }
-            .onEnded { _ in
-                let multi = app.markierung.count > 1 && app.istMarkiert(.ordner(o.id))
-                letzteTrans = .zero
-                if multi { app.sichereMarkierung() } else { app.sichereOrdner(o.id) }
-            }
+            .onEnded { _ in app.beendeZug() }
     }
 
     private func starteBearbeiten() {
@@ -1210,7 +1201,6 @@ struct NotizAnsicht: View, Equatable {
     /// Gleich, solange das Objekt gleich ist: Ein Schwenk- oder Zoomschritt der Leinwand wertet die Ansicht nicht neu aus (ihre eigenen Zustände tun es weiter).
     nonisolated static func == (a: NotizAnsicht, b: NotizAnsicht) -> Bool { a.n == b.n }
     @State private var start: CGPoint?
-    @State private var letzteTrans: CGSize = .zero
     @State private var bearbeite = false
     @State private var entwurf = ""
     @GestureState private var zieht = false   // gerade am Ziehen: der Zettel hebt sich ab und federt beim Ablegen zurück
@@ -1273,6 +1263,7 @@ struct NotizAnsicht: View, Equatable {
             }
         }
         .gesture(ziehGeste, including: bearbeite ? .subviews : .all)
+        .onChange(of: zieht) { _, an in if !an { app.beendeZug() } }   // auch bei abgebrochener Geste
         .onTapGesture(count: 2) { starte() }
         .onTapGesture(count: 1) { app.objektGetippt(.notiz(n.id)) }
         .onAppear { if app.fokusNotiz == n.id { app.fokusNotiz = nil; starte() } }
@@ -1353,11 +1344,7 @@ struct NotizAnsicht: View, Equatable {
             .updating($zieht) { _, ziehend, _ in ziehend = true }
             .onChanged { g in
                 if app.markierung.count > 1 && app.istMarkiert(.notiz(n.id)) {
-                    if letzteTrans == .zero { app.beginneAktion() }
-                    let dx = (g.translation.width - letzteTrans.width) / app.zoom
-                    let dy = (g.translation.height - letzteTrans.height) / app.zoom
-                    app.verschiebeMarkierung(dx: dx, dy: dy)
-                    letzteTrans = g.translation
+                    app.ziehe(um: CGSize(width: g.translation.width / app.zoom, height: g.translation.height / app.zoom))
                 } else {
                     let s = start ?? CGPoint(x: n.x, y: n.y)
                     if start == nil {
@@ -1375,8 +1362,7 @@ struct NotizAnsicht: View, Equatable {
             }
             .onEnded { _ in
                 app.loescheHilfslinien()
-                if letzteTrans != .zero { letzteTrans = .zero; app.sichereMarkierung() }
-                else { start = nil; app.sichereNotizRahmen(n.id) }
+                if !app.beendeZug() { start = nil; app.sichereNotizRahmen(n.id) }
             }
     }
 
@@ -1464,17 +1450,9 @@ struct AblegeZiel: DropDelegate {
         }
         gruppe.notify(queue: .main) {
             let urls = dateien.alle
-            if !urls.isEmpty {
-                let punkte = urls.enumerated().map { (i, _) in
-                    CGPoint(x: basis.x + Double(i) * 26, y: basis.y + Double(i) * 26)
-                }
-                app.importiere(urls, an: punkte)
-            }
-            for (i, link) in links.alle.enumerated() {
-                app.legeWeblinkAb(link.absoluteString,
-                                  an: CGPoint(x: basis.x + Double(urls.count + i) * 26,
-                                              y: basis.y + Double(urls.count + i) * 26))
-            }
+            let punkte = app.ablagePunkte(urls.count + links.alle.count, ab: basis)
+            if !urls.isEmpty { app.importiere(urls, an: Array(punkte.prefix(urls.count))) }
+            for (link, p) in zip(links.alle, punkte.dropFirst(urls.count)) { app.legeWeblinkAb(link.absoluteString, an: p) }
             // Reinen Text nur als Notiz ablegen, wenn keine Datei/kein Link dabei war
             // (ein gezogener Link liefert zusätzlich seinen Text mit).
             if urls.isEmpty, links.alle.isEmpty {

@@ -32,11 +32,11 @@ enum Sicherung {
     static func sichere(quelle dbOrdner: URL, ziel: URL, gross: Bool,
                         vorschau: URL?, erfasst: URL?,
                         zwischenordner: URL = FileManager.default.temporaryDirectory,
-                        platz: (URL) -> Int64? = Vorabsicherung.freierPlatz) -> (ok: Bool, meldung: String) {
+                        platz: (URL) -> Int64? = Vorabsicherung.freierPlatz) -> (ok: Bool, meldung: String, warnung: Bool) {
         let fm = FileManager.default
         let db = dbOrdner.appendingPathComponent("Fundus.db")
-        guard fm.fileExists(atPath: db.path) else { return (false, "Keine Datenbank gefunden.") }
-        guard erreichbar(ziel) else { return (false, "Backup-Ziel nicht erreichbar.") }
+        guard fm.fileExists(atPath: db.path) else { return (false, "Keine Datenbank gefunden.", false) }
+        guard erreichbar(ziel) else { return (false, "Backup-Ziel nicht erreichbar.", false) }
 
         let ordner = ziel.appendingPathComponent("Fundus-Sicherung/" + (gross ? "woechentlich" : "regelmaessig"), isDirectory: true)
         let kennung = UUID().uuidString.prefix(8)
@@ -57,20 +57,50 @@ enum Sicherung {
             let endgueltig = ordner.appendingPathComponent(name, isDirectory: gross)
             let zwischen = ordner.appendingPathComponent("\(name).\(kennung).part", isDirectory: gross)
             teil = zwischen
+            var fehlend = 0   // Dateien, die nicht mitkamen: Die Datenbank ist trotzdem gesichert, aber das muss man sehen
             if gross {
                 try fm.createDirectory(at: zwischen, withIntermediateDirectories: false)
                 try fm.copyItem(at: lokal, to: zwischen.appendingPathComponent("Fundus.db"))
-                if let vo = vorschau, fm.fileExists(atPath: vo.path) { try? fm.copyItem(at: vo, to: zwischen.appendingPathComponent(".vorschau")) }
-                if let eo = erfasst, fm.fileExists(atPath: eo.path) { try? fm.copyItem(at: eo, to: zwischen.appendingPathComponent(".erfasst")) }
+                if let vo = vorschau { fehlend += kopiereFehlende(von: vo, nach: zwischen.appendingPathComponent(".vorschau")) }
+                if let eo = erfasst { fehlend += kopiereFehlende(von: eo, nach: zwischen.appendingPathComponent(".erfasst")) }
             } else {
                 try fm.copyItem(at: lokal, to: zwischen)
             }
             try fm.moveItem(at: zwischen, to: endgueltig)   // scheitert, wenn es das Ziel inzwischen gibt: nie überschreiben
             teil = nil
+            // Eingefügte Bilder/Screenshots gibt es nur in `.erfasst`: Jede reguläre Sicherung ergänzt die neuen in einem gemeinsamen
+            // Ordner neben den Ständen (die Aufbewahrung fasst ihn nicht an).
+            if !gross, let eo = erfasst { fehlend += kopiereFehlende(von: eo, nach: ziel.appendingPathComponent("Fundus-Sicherung/erfasst")) }
             aufraeumen(ordner, behalte: gross ? 8 : 10)
-            return (true, (gross ? "Wochen-Backup: " : "Backup: ") + name)
+            let meldung = (gross ? "Wochen-Backup: " : "Backup: ") + name
+            if fehlend > 0 { return (true, meldung + " – \(fehlend) Datei(en) ließen sich nicht mitkopieren.", true) }
+            return (true, meldung, false)
         } catch {
-            return (false, "Backup fehlgeschlagen: \(error.localizedDescription)")
+            return (false, "Backup fehlgeschlagen: \(error.localizedDescription)", false)
+        }
+    }
+
+    /// Kopiert Datei für Datei, was am Ziel noch fehlt: Ein einzelner Fehler (gesperrte, nicht geladene Cloud-Datei) reißt so nicht
+    /// den Rest mit, und ein abgebrochener Versuch (`….part`) zählt nicht als vorhanden. Rückgabe: Zahl der gescheiterten Dateien.
+    static func kopiereFehlende(von: URL, nach: URL) -> Int {
+        let fm = FileManager.default
+        var istOrdner: ObjCBool = false
+        guard fm.fileExists(atPath: von.path, isDirectory: &istOrdner) else { return 0 }
+        if istOrdner.boolValue {
+            guard let namen = try? fm.contentsOfDirectory(atPath: von.path),
+                  (try? fm.createDirectory(at: nach, withIntermediateDirectories: true)) != nil else { return 1 }
+            return namen.filter { $0 != ".DS_Store" }.reduce(0) { $0 + kopiereFehlende(von: von.appendingPathComponent($1), nach: nach.appendingPathComponent($1)) }
+        }
+        guard !fm.fileExists(atPath: nach.path) else { return 0 }
+        let teil = URL(fileURLWithPath: nach.path + ".part")
+        try? fm.removeItem(at: teil)
+        do {
+            try fm.copyItem(at: von, to: teil)
+            try fm.moveItem(at: teil, to: nach)
+            return 0
+        } catch {
+            try? fm.removeItem(at: teil)
+            return 1
         }
     }
 

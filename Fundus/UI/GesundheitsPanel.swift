@@ -46,9 +46,9 @@ struct GesundheitsPanel: View {
         if let b = bericht {
             HStack(spacing: Design.abstand.xs) {
                 Chip("\(b.fehlende.count) fehlend", stil: b.fehlende.isEmpty ? .neutral : .warnung)
-                Chip("\(b.linksGeprueft ? "\(b.toteLinks.count)" : "…") tote Links",
+                Chip("\(b.linksGeprueft ? "\(b.toteLinks.count)" : "…") \(b.linksGeprueft && b.toteLinks.count == 1 ? "toter Link" : "tote Links")",
                      stil: b.linksGeprueft && !b.toteLinks.isEmpty ? .warnung : .neutral)
-                Chip("\(b.dubletten.count) Dubletten", stil: b.dubletten.isEmpty ? .neutral : .warnung)
+                Chip("\(b.dubletten.count) \(b.dubletten.count == 1 ? "Dublette" : "Dubletten")", stil: b.dubletten.isEmpty ? .neutral : .warnung)
             }
         }
     }
@@ -104,8 +104,13 @@ struct GesundheitsPanel: View {
                 Text("Web-Links werden geprüft … (dafür werden die Websites kurz angefragt)").font(Design.schrift.klein).foregroundStyle(Design.text.sekundaer)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        } else if !b.toteLinks.isEmpty {
+        } else if !b.toteLinks.isEmpty || b.ungeprueft > 0 {
             VStack(alignment: .leading, spacing: Design.abstand.s) {
+                if b.ungeprueft > 0 {
+                    Text("\(b.ungeprueft) Adresse(n) mit http:// ließen sich nicht prüfen – macOS lässt unverschlüsselte Abfragen nicht zu.")
+                        .font(Design.schrift.klein).foregroundStyle(Design.text.sekundaer).fixedSize(horizontal: false, vertical: true)
+                }
+                if !b.toteLinks.isEmpty {
                 AbschnittsKopf(titel: "Nicht erreichbare Links", symbol: "globe.badge.chevron.backward",
                                farbe: Design.status.warnung, zaehler: b.toteLinks.count)
                 VStack(spacing: 0) {
@@ -121,6 +126,7 @@ struct GesundheitsPanel: View {
                     }
                 }
                 .insetFlaeche()
+                }
             }
         }
     }

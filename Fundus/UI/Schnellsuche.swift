@@ -38,18 +38,20 @@ struct Schnellsuche: View {
         return (eigene + vorlagen).filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
     static func abschnitte(imBoard: Bool, karten: [GlobalTreffer], boardKarten: [KanbanFundstelle], sammlungen: [SammlungsTreffer],
-                           aehnliche: [GlobalTreffer]) -> [SuchAbschnitt] {
+                           aehnliche: [GlobalTreffer], notizen: [NotizTreffer] = []) -> [SuchAbschnitt] {
         let leinwand = SuchAbschnitt(titel: "Karten", ziele: karten.map(SuchZiel.karte))
+        let zettel = SuchAbschnitt(titel: "Notizen", ziele: notizen.map(SuchZiel.notiz))
         let brett = SuchAbschnitt(titel: "Board-Karten", ziele: boardKarten.map(SuchZiel.boardKarte))
         // Vorn steht, was man gerade vor sich hat: Dort öffnet die Eingabetaste dann die erste Karte.
-        return ((imBoard ? [brett, leinwand] : [leinwand, brett]) + [
+        return ((imBoard ? [brett, leinwand, zettel] : [leinwand, zettel, brett]) + [
             SuchAbschnitt(titel: "Sammlungen", ziele: sammlungen.map(SuchZiel.sammlung)),
             SuchAbschnitt(titel: "Ähnliche Bedeutung", hilfe: "Karten, die dem Sinn nach passen – auch ohne gleiche Wörter",
                           ziele: aehnliche.map(SuchZiel.aehnlich)),
         ]).filter { !$0.ziele.isEmpty }
     }
     private var abschnitte: [SuchAbschnitt] {
-        Self.abschnitte(imBoard: app.kanbanAktiv, karten: treffer, boardKarten: boardTreffer, sammlungen: sammlungsTreffer, aehnliche: aehnliche)
+        Self.abschnitte(imBoard: app.kanbanAktiv, karten: treffer, boardKarten: boardTreffer, sammlungen: sammlungsTreffer, aehnliche: aehnliche,
+                        notizen: app.paletteNotizen)
     }
     private var ziele: [SuchZiel] { abschnitte.flatMap(\.ziele) }
     private var gesamt: Int { ziele.count }
@@ -71,7 +73,7 @@ struct Schnellsuche: View {
                     liste
                 } else if hatText && leerZeigen {
                     LeerZustand(symbole: ["magnifyingglass"], titel: "Keine Treffer",
-                                hinweis: "Gesucht wird in Namen, Inhalten und Schlagworten aller Leinwände"
+                                hinweis: "Gesucht wird in Namen, Inhalten, Schlagworten und Notizen aller Leinwände"
                                     + (app.kanban.boards.isEmpty ? "" : " und in den Karten aller Boards")
                                     + (intelligenz.semantikAktiv && intelligenz.semantikModellDa != false ? " – auch nach ähnlicher Bedeutung." : "."),
                                 groesse: .kompakt)
@@ -91,6 +93,7 @@ struct Schnellsuche: View {
         .onAppear { markiert = 0; DispatchQueue.main.async { fokus = true }; Task { await app.sam.ladeListe() } }
         .onChange(of: app.paletteTreffer) { _, _ in markiert = 0 }
         .onChange(of: app.paletteBedeutung) { _, _ in markiert = 0 }
+        .onChange(of: app.paletteNotizen) { _, _ in markiert = 0 }
         .task(id: app.paletteText) {
             leerZeigen = false
             if !hatText { zeigeBoardTreffer([]) }
@@ -170,6 +173,9 @@ struct Schnellsuche: View {
         case .karte(let t), .aehnlich(let t):   // von einem Board aus ist jede Leinwand ein Wechsel
             ergebnisZeile(symbol: symbol(t), name: t.name, ortSymbol: "square.stack.3d.up", ort: t.boardName, zusatz: t.tags,
                           wechsel: app.kanbanAktiv || t.boardID != app.aktivBoard, hervor: hervor)
+        case .notiz(let n):
+            ergebnisZeile(symbol: n.zettel ? "note.text" : "textformat", name: n.titel, ortSymbol: "square.stack.3d.up", ort: n.boardName,
+                          zusatz: n.fundzeile(app.paletteText), wechsel: app.kanbanAktiv || n.boardID != app.aktivBoard, hervor: hervor)
         case .boardKarte(let f):
             ergebnisZeile(symbol: "rectangle.split.3x1", name: f.karte.titel.isEmpty ? "Ohne Titel" : f.karte.titel,
                           ortSymbol: nil, ort: f.boardName, zusatz: f.spalte, wechsel: f.board != app.aktivesKanban, hervor: hervor)
@@ -181,6 +187,7 @@ struct Schnellsuche: View {
     private func oeffne(_ ziel: SuchZiel) {
         switch ziel {
         case .karte(let t), .aehnlich(let t): app.springeZu(t)
+        case .notiz(let n): app.springeZu(n)
         case .boardKarte(let f):
             app.zeigePalette = false
             app.zeigeKarte(board: f.board, karte: f.karte.id)
@@ -291,13 +298,14 @@ struct Schnellsuche: View {
 
 /// Ein wählbares Ziel der Schnellsuche.
 enum SuchZiel: Identifiable {
-    case karte(GlobalTreffer), aehnlich(GlobalTreffer), boardKarte(KanbanFundstelle), sammlung(SammlungsTreffer)
+    case karte(GlobalTreffer), aehnlich(GlobalTreffer), boardKarte(KanbanFundstelle), sammlung(SammlungsTreffer), notiz(NotizTreffer)
     var id: String {
         switch self {
         case .karte(let t): return "k\(t.id)"
         case .aehnlich(let t): return "a\(t.id)"
         case .boardKarte(let f): return "b" + f.id
         case .sammlung(let t): return "s" + t.quelle.id
+        case .notiz(let n): return "n\(n.id)"
         }
     }
 }

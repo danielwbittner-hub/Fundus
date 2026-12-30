@@ -83,10 +83,22 @@ extension AppModell {
 
     /// Banner-Zeilen: schwerste zuerst, ohne die in dieser Sitzung geschlossenen. Nichts wird dadurch gelöscht oder behoben.
     var syncMeldungen: [SyncAnzeige.Meldung] {
-        SyncAnzeige.meldungen(hinweise: syncHinweise, vorab: vorabErgebnis, verborgen: syncVerborgen)
+        var alle = SyncAnzeige.meldungen(hinweise: syncHinweise, vorab: vorabErgebnis, verborgen: syncVerborgen)
+        if schreibfehler {
+            alle.insert(SyncAnzeige.Meldung(id: "schreibfehler", schwere: .kritisch, titel: "Änderung nicht gespeichert",
+                                            text: "Die Bibliothek nahm eine Änderung nicht an. Prüfe Speicherplatz und Schreibrechte – nach einem Neustart zeigt FUNDUS den gespeicherten Stand."), at: 0)
+        }
+        if let text = backupProbleme[true] ?? backupProbleme[false] {
+            let m = SyncAnzeige.Meldung(id: "sicherung", schwere: .warnung, titel: "Sicherung nicht vollständig", text: text)
+            if !syncVerborgen.contains(m.schluessel) { alle.insert(m, at: alle.first?.schwere == .kritisch ? 1 : 0) }
+        }
+        return alle
     }
 
-    func verbergeSyncMeldung(_ m: SyncAnzeige.Meldung) { syncVerborgen.insert(m.schluessel) }
+    func verbergeSyncMeldung(_ m: SyncAnzeige.Meldung) {
+        // Ein Schreibfehler ist ein Ereignis: Wird er weggeklickt, meldet sich der nächste wieder.
+        if m.id == "schreibfehler" { schreibfehler = false } else { syncVerborgen.insert(m.schluessel) }
+    }
 
     /// Zeigt `Fundus.db` (bzw. die Vorab-Kopie) im Finder – nur auf Knopfdruck, nie von selbst.
     func zeigeImFinder(_ m: SyncAnzeige.Meldung? = nil) {

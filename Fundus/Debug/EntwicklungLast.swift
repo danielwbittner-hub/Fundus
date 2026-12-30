@@ -7,7 +7,7 @@ import Darwin
 // über 50 ms ins Wächter-Log schreibt. Alles nur in der Lauf-Bibliothek (Demo) – nie in einer echten.
 //   -FundusViele N       legt zusätzlich N Karten (+ N/10 Zettel, N/100 Mappen, N/10 Verbindungen) in Leinwand 1 an
 //   -FundusWache PFAD    Wächter-Log (*.log unter /private/tmp oder dem Cache)
-//   -FundusStress NAME   Reihe schneller Aktionen: schwenken | zoomen | tippen | alleloeschen | export | alles
+//   -FundusStress NAME   Reihe schneller Aktionen: schwenken | zoomen | tippen | ziehen | alleloeschen | export | alles
 // Beispiel (Messung nur mit einer -O-Kopie sinnvoll, Debug ist um ein Vielfaches langsamer):
 //   dev-run.sh --behalten --lebensdauer 400 -- -FundusViele 1000 -FundusWache /private/tmp/x/wache.log -FundusStress schwenken
 
@@ -133,7 +133,7 @@ enum Last {
 
     static func stress(_ app: AppModell) async {
         guard let name = UserDefaults.standard.string(forKey: "FundusStress") else { return }
-        let bekannt = ["schwenken", "zoomen", "tippen", "alleloeschen", "export", "alles"]
+        let bekannt = ["schwenken", "zoomen", "tippen", "ziehen", "alleloeschen", "export", "alles"]
         guard bekannt.contains(name) else { Entwicklung.warne("-FundusStress „\(name)“: erwartet \(bekannt.joined(separator: "|"))"); return }
         starteWache()
         log("STRESS \(name): Karten \(app.eintraege.count), Zettel \(app.notizen.count), Mappen \(app.ordnerListe.count), Verbindungen \(app.verbindungen.count)")
@@ -162,6 +162,18 @@ enum Last {
             let text = "Dokument 12"
             await lauf("tippen", text.count, intervall: 0.5) { i in app.paletteText = String(text.prefix(i + 1)) }
             app.zeigePalette = false
+        }
+        if will("ziehen") {
+            app.zoom = 0.5; app.zentriereLeinwand(mitte)
+            await Entwicklung.pause(2)
+            // Die 300 Karten rund um die Bildmitte markieren und wie mit der Maus in 60 Schritten ziehen, dann loslassen.
+            let nah = app.eintraege.sorted { hypot($0.x - mitte.x, $0.y - mitte.y) < hypot($1.x - mitte.x, $1.y - mitte.y) }.prefix(300)
+            app.markierung = Set(nah.map { .karte($0.id) })
+            await Entwicklung.pause(2)
+            await lauf("ziehen", 60) { i in app.ziehe(um: CGSize(width: Double(i + 1) * 4, height: Double(i + 1) * 2)) }
+            await lauf("loslassen", 1, intervall: 0) { _ in app.beendeZug() }
+            await Entwicklung.pause(5)
+            await vergleiche(app, "nach dem Ziehen")
         }
         if will("alleloeschen") {
             let vorher = app.eintraege.count

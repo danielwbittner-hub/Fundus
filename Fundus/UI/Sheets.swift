@@ -30,6 +30,7 @@ struct KuerzelUebersicht: View {
                     gesteZeile("rectangle.dashed", "Bereich verschieben", "⌥ (Option) halten + ziehen")
                     gesteZeile("plus.magnifyingglass", "Zoomen", "⌘ + Scrollrad")
                     gesteZeile("lasso", "Mehrfachauswahl", "⇧ + klicken · leere Fläche ziehen")
+                    gesteZeile("checkmark.circle", "Alles auswählen", "⌘A")
                     gesteZeile("eye", "Schnellvorschau (QuickLook)", "Leertaste antippen (Karte gewählt)")
                 }
                 // Feste Menübefehle (nicht belegbar).
@@ -274,7 +275,7 @@ struct HilfeAnsicht: View {
             VStack(alignment: .leading, spacing: Design.abstand.l) {
                 hilfe("tray.and.arrow.down", "Dokumente hinzufügen",
                       "Dateien oder Ordner einfach aus dem Finder auf die Leinwand ziehen. "
-                    + "Alternativ ⌘V (Zwischenablage) oder der Dienst „An FUNDUS senden“ "
+                    + "Alternativ Ablage → Dateien hinzufügen (⌘O), ⌘V (Zwischenablage) oder der Dienst „An FUNDUS senden“ "
                     + "(Finder-Rechtsklick → Dienste). FUNDUS verweist nur auf den Ort – das "
                     + "Original bleibt, wo es ist.")
                 hilfe("hand.draw", "Bewegen & Zoomen",
@@ -305,9 +306,9 @@ struct HilfeAnsicht: View {
                       "Mit „Verbinden“ (⌘U) zwei Objekte nacheinander anklicken – eine "
                     + "beschriftbare Linie entsteht. Esc beendet den Modus.")
                 hilfe("magnifyingglass", "Suchen",
-                      "Die Suchkapsel oben (⌘K) durchsucht Namen und Inhalte (PDF, OCR, IDML, "
-                    + "Ordnerinhalte) über alle Leinwände hinweg. „Auf Leinwand filtern“ blendet "
-                    + "nicht passende Karten der aktuellen Leinwand aus.")
+                      "Die Suchkapsel oben (⌘K) durchsucht Namen, Inhalte (PDF, OCR, IDML, Office, "
+                    + "Ordnerinhalte), Kommentare, Notizzettel und Textfelder über alle Leinwände hinweg. "
+                    + "„Auf Leinwand filtern“ blendet nicht passende Karten der aktuellen Leinwand aus.")
                 hilfe("tray.full", "Sammlungen, Aktivität & Versionen",
                       "Die Seitenleiste hat drei Abschnitte (⌘1 bis ⌘3). Eine Sammlung ist eine gespeicherte Abfrage über alle "
                     + "Leinwände, etwa „Bilder ohne Schlagwort“; ein Klick auf eine Karte springt dorthin, „Auf Leinwand "
@@ -323,15 +324,16 @@ struct HilfeAnsicht: View {
                 hilfe("rectangle.split.3x1", "Kanban-Boards",
                       "Das „+“ neben den Reitern legt auch ein Board an, auf Wunsch gleich mit Projektordner. Karten zieht man zwischen "
                     + "den Spalten; ihr Kontextmenü setzt Fälligkeit und Labels oder dupliziert sie. Ordner und Dateien lassen sich an "
-                    + "Board oder Karte hängen. „Auf Board setzen“ im Kontextmenü der Leinwand macht aus Dateien, Zetteln und Mappen "
+                    + "Board oder Karte hängen. Ein Weblink aus dem Browser wird beim Ziehen zur neuen Karte oder landet in ihrer Notiz; "
+                    + "„Auf anderes Board“ verschiebt eine Karte. „Auf Board setzen“ im Kontextmenü der Leinwand macht aus Dateien, Zetteln und Mappen "
                     + "Karten, und über das Dock liegt ein Board auch auf der Leinwand. Im Board oben rechts „…“: duplizieren, "
                     + "Übersicht als Text kopieren, Termine als Kalenderdatei sichern.")
                 hilfe("map", "Übersicht & Export",
                       "Die Mini-Karte unten rechts zeigt alle Objekte und den sichtbaren "
                     + "Ausschnitt – Klick/Ziehen schwenkt. Über das Menü „Mehr“ (⋯ oben rechts) "
-                    + "exportieren Sie Bild, PDF oder ein Paket, oder drucken die Leinwand.")
+                    + "exportierst du Bild, PDF oder ein Paket oder druckst die Leinwand.")
                 hilfe("square.and.arrow.up", "HTML-Paket zum Weitergeben",
-                      "Datei → Exportieren → Als HTML-Paket (auch im Menü „…“ oben rechts) legt einen Ordner mit Betrachter an, "
+                      "Ablage → Exportieren → Als HTML-Paket (auch im Menü „…“ oben rechts) legt einen Ordner mit Betrachter an, "
                     + "der in jedem Browser ohne FUNDUS läuft. Den Ordner als Ganzes weitergeben; Kommentare sind nur auf Wunsch dabei.")
                 hilfe("brain.head.profile", "Ähnliche Bedeutung & Vorschläge",
                       "Einstellungen → „Intelligenz & Datenschutz“ (zunächst aus): Die Schnellsuche zeigt dann auch Karten mit ähnlicher "
@@ -345,7 +347,7 @@ struct HilfeAnsicht: View {
                     + "Namensänderungen bei Textfeldern, Mappen und Bereichen. Eine Leinwand oder Sammlung zu löschen fragt vorher nach und lässt sich nicht widerrufen.")
                 hilfe("externaldrive", "Sicherung & Sync",
                       "In den Einstellungen (⌘,) ein Backup-Ziel wählen – FUNDUS sichert die "
-                    + "Bibliothek regelmäßig. Verschobene Dateien lassen sich über den "
+                    + "Bibliothek regelmäßig und spielt eine Sicherung dort auch wieder zurück. Verschobene Dateien lassen sich über den "
                     + "Gesundheits-Check und „reparieren“ wieder verknüpfen. Liegt die Bibliothek in einer Cloud, öffne sie nie auf zwei "
                     + "Macs gleichzeitig: FUNDUS warnt bei Konfliktkopien und fremder Sperre, gleicht aber nichts ab.")
             }
@@ -364,7 +366,7 @@ struct HilfeAnsicht: View {
     }
 }
 
-/// Eine Zeile mit Symbol-Kachel, Titel und Text für Hilfe und „Neu in FUNDUS 1.5“; `zusatz` (z. B. ein Knopf) steht unter dem Text.
+/// Eine Zeile mit Symbol-Kachel, Titel und Text für Hilfe und „Neu in FUNDUS 1.5.1“; `zusatz` (z. B. ein Knopf) steht unter dem Text.
 struct InfoZeile<Zusatz: View>: View {
     let symbol: String
     let titel: String

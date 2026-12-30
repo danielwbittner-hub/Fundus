@@ -11,6 +11,10 @@ final class Datenbank {
     private var griff: OpaquePointer?
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     private static let log = Logger(subsystem: "de.dwbkd.fundus", category: "datenbank")
+    /// Eine Änderung kam nicht in die Datei (`object` = ihr Pfad) – die App sagt es im Banner.
+    static let schreibfehler = Notification.Name("FundusSchreibfehler")
+    private let pfad: String
+    private func meldeSchreibfehler() { NotificationCenter.default.post(name: Datenbank.schreibfehler, object: pfad) }
     private var inTx = false      // läuft gerade eine Transaktion?
     private var txKaputt = false  // schlug darin eine Anweisung fehl? → ROLLBACK
     private var ungesichert = false   // seit dem letzten vollständigen Checkpoint geschrieben?
@@ -27,6 +31,7 @@ final class Datenbank {
     /// Der Wechsel braucht exklusiven Zugriff und scheitert still, solange eine zweite Verbindung die Datei offen hält:
     /// maßgeblich ist darum `self.journal` nach dem Öffnen, nicht der Wunsch.
     init(pfad: String, journal: Journal? = nil) throws {
+        self.pfad = pfad
         if sqlite3_open(pfad, &griff) != SQLITE_OK {
             throw fehler("Datenbank ließ sich nicht öffnen")
         }
@@ -75,6 +80,7 @@ final class Datenbank {
         if !ok {
             if inTx { txKaputt = true }
             Datenbank.log.error("DB-Schreibfehler (Code \(self.fehlercode(), privacy: .public)): \(self.fehlertext(), privacy: .private)")
+            meldeSchreibfehler()
         }
         return ok
     }
@@ -116,6 +122,7 @@ final class Datenbank {
         }
         guard exec("BEGIN IMMEDIATE;") else {
             Datenbank.log.error("Transaktion nicht begonnen (Code \(self.fehlercode(), privacy: .public)).")
+            meldeSchreibfehler()
             return false
         }
         inTx = true; txKaputt = false
@@ -134,6 +141,7 @@ final class Datenbank {
             let code = fehlercode()
             if sqlite3_get_autocommit(griff) == 0 { exec("ROLLBACK;") }
             Datenbank.log.error("COMMIT gescheitert (Code \(code, privacy: .public)), zurückgerollt.")
+            meldeSchreibfehler()
         }
         return ok
     }

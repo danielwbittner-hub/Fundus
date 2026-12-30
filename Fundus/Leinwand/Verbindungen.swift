@@ -62,19 +62,20 @@ struct VerbindungenCanvas: View {
     let hervorgehoben: Int?
 
     var body: some View {
-        KameraLeser {
+        KameraLeser { ZugLeser(zug: app.zug) {
             let z = app.zoom, sx = app.schwenk.width, sy = app.schwenk.height   // außerhalb der Canvas-Closure (Regel: `KameraLeser`)
+            let versatz = app.zug.versatz
             Canvas { ctx, _ in
                 for akzent in [false, true] {
                     for v in app.verbindungen {
                         let an = v.id == hervorgehoben || app.istMarkiert(v.von) || app.istMarkiert(v.nach)
-                        guard an == akzent, let g = app.linienGeometrie(v) else { continue }
+                        guard an == akzent, let g = app.linienGeometrie(v, versatz: versatz) else { continue }
                         VerbindungsZeichnung.zeichne(g, in: ctx, akzent: akzent) { CGPoint(x: $0.x * z + sx, y: $0.y * z + sy) }
                     }
                 }
             }
             .allowsHitTesting(false)
-        }
+        } }
     }
 }
 
@@ -144,7 +145,12 @@ struct VerbindungPunkt: View, Equatable {
     }
 
     var body: some View {
-        if let g = app.linienGeometrie(v) {
+        // Nur Beschriftungen an gezogenen Objekten hören auf den Zug.
+        ZugLeser(zug: app.zugBeteiligt.contains(v.von) || app.zugBeteiligt.contains(v.nach) ? app.zug : .ruhend) { anker }
+    }
+
+    @ViewBuilder private var anker: some View {
+        if let g = app.linienGeometrie(v, versatz: app.zug.versatz) {
             // 0×0-Anker: Das Overlay zentriert die Steuerung auf ihm, danach erst wandert der Anker an den Mittelpunkt.
             Color.clear.frame(width: 0, height: 0)
                 .overlay { steuerung(kurz: zuKurz(g)).fixedSize().scaleEffect(min(1 / zoom, 1.5)) }

@@ -30,6 +30,29 @@ struct KameraLeser<Inhalt: View>: View {
     }
 }
 
+/// Laufendes Ziehen mehrerer Objekte. Wie die Kamera ein eigenes Objekt: Während des Zugs ändert sich nur dieser Versatz – Modell
+/// und Karten bleiben unberührt, bis man loslässt (bei 300 markierten Karten sonst rund 110 ms je Schritt).
+@MainActor
+final class Zug: ObservableObject {
+    @Published var versatz: CGSize = .zero   // in Leinwandpunkten
+    static let ruhend = Zug()                // für Unbeteiligte: ändert sich nie
+}
+
+/// Setzt ein Leinwand-Objekt an seine Stelle, während eines Zugs um dessen Versatz daneben. Immer angebracht, auch bei
+/// Unbeteiligten: Ein `if` änderte die Identität der Ansicht und bräche die laufende Geste ab.
+struct Lage: ViewModifier {
+    @ObservedObject var zug: Zug
+    let x: Double, y: Double
+    func body(content: Content) -> some View { content.offset(x: x + zug.versatz.width, y: y + zug.versatz.height) }
+}
+
+/// Wertet seinen Inhalt bei jedem Zugschritt neu aus (für Verbindungslinien und ihre Beschriftungen).
+struct ZugLeser<Inhalt: View>: View {
+    @ObservedObject var zug: Zug
+    @ViewBuilder let inhalt: () -> Inhalt
+    var body: some View { inhalt() }
+}
+
 /// Text und Treffer der Schnellsuche (⌘K). Wie die Kamera ein eigenes Objekt: Jeder Anschlag ändert Text und Treffer, und im `AppModell`
 /// ließe das alle Karten der Leinwand dahinter neu auswerten. `AppModell.paletteText` usw. leiten hierher weiter; nur die Schnellsuche
 /// beobachtet das Objekt.
@@ -38,4 +61,5 @@ final class PaletteSuche: ObservableObject {
     @Published var text = ""
     @Published var treffer: [GlobalTreffer] = []
     @Published var bedeutung: [GlobalTreffer] = []
+    @Published var notizen: [NotizTreffer] = []
 }

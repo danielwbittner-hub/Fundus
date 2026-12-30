@@ -129,7 +129,7 @@ enum Textextraktion {
         return roh
     }
 
-    // MARK: Office (best-effort: XML entpacken und Tags entfernen)
+    // MARK: Office (best-effort: XML entpacken und die Textelemente einsammeln)
 
     private static func office(_ url: URL) -> String {
         let eintraege: [String]
@@ -147,7 +147,8 @@ enum Textextraktion {
         p.arguments = ["-o", "-q", url.path] + eintraege + ["-d", tmp.path]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
-        guard Prozesslauf.fuehre(p, frist: 20) else { return "" }
+        // Der Status zählt nicht: unzip meldet 11, sobald EIN Muster nichts trifft (PPTX ohne Sprechernotizen). Es gilt, was entpackt ist.
+        Prozesslauf.fuehre(p, frist: 20)
 
         guard let alle = FileManager.default.enumerator(at: tmp, includingPropertiesForKeys: nil)
         else { return "" }
@@ -155,12 +156,44 @@ enum Textextraktion {
         for fall in alle {
             guard let d = fall as? URL, d.pathExtension.lowercased() == "xml",
                   groesse(d) <= 60_000_000,                      // entpackte XML deckeln (Zip-Bombe)
-                  let roh = liesText(d, maxBytes: 60_000_000) else { continue }
-            let text = roh
-                .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            teile.append(text)
+                  let daten = try? Data(contentsOf: d) else { continue }
+            teile.append(OfficeText.aus(daten))
         }
         return teile.joined(separator: "\n")
     }
+}
+
+/// Sammelt aus Office-XML nur den Inhalt der Textelemente (`w:t`, `a:t`, `t`) und trennt an Absatz-, Zellen- und Umbruchgrenzen.
+/// So bleibt ein Wort ganz, auch wenn Word es auf mehrere Läufe verteilt hat („Rech“ + „nung“).
+private final class OfficeText: NSObject, XMLParserDelegate {
+    private var text = ""
+    private var imText = false
+
+    static func aus(_ daten: Data) -> String {
+        let sammler = OfficeText(), leser = XMLParser(data: daten)
+        leser.delegate = sammler
+        leser.parse()   // bricht an einer defekten Stelle ab; der Text bis dahin zählt
+        return sammler.text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    }
+
+    private static func kurz(_ name: String) -> Substring { name.split(separator: ":").last ?? "" }
+
+    func parser(_ parser: XMLParser, didStartElement element: String, namespaceURI: String?,
+                qualifiedName: String?, attributes: [String: String]) {
+        switch Self.kurz(element) {
+        case "t": imText = true
+        case "tab", "br", "cr": text += " "
+        default: break
+        }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement element: String, namespaceURI: String?, qualifiedName: String?) {
+        switch Self.kurz(element) {
+        case "t": imText = false
+        case "p", "si", "tc": text += " "
+        default: break
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters zeichen: String) { if imText { text += zeichen } }
 }

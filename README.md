@@ -10,7 +10,7 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 
 > Rein lokal. Kein Konto, kein Server, keine Telemetrie. Alles bleibt auf dem Mac.
 >
-> **Neu in 1.5:** E-Mails aus Apple Mail als Karten, Links auf Leinwände und Bereiche, Wiedervorlage, Schnellablage (auf Wunsch) und die Gestaltung „Schlicht“; ab dieser Version unter GPL-3.0 – siehe [Änderungsprotokoll](#änderungsprotokoll).
+> **Neu in 1.5.1:** Dateien auch per Dialog hinzufügen (⌘O), Kommentare an Dateikarten, ⌘K findet Notizen, flüssiges Ziehen vieler Karten und Sicherungen zurückspielen – siehe [Änderungsprotokoll](#änderungsprotokoll).
 
 <p align="center"><img src="docs/screenshot.png" alt="Fundus – Beispielansicht der Leinwand" width="900"></p>
 
@@ -26,7 +26,7 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 
 **Erfassen**
 
-- Dateien, ganze **Finder-Ordner** (zeigen ihren Inhalt, werden indexiert) und **Website-Links** per Drag & Drop oder ⌘V ablegen – oder von überall per macOS-Dienst „**An Fundus senden**".
+- Dateien, ganze **Finder-Ordner** (zeigen ihren Inhalt, werden indexiert) und **Website-Links** per Drag & Drop, ⌘V oder über **Ablage → Dateien hinzufügen** (⌘O) ablegen – oder von überall per macOS-Dienst „**An Fundus senden**".
 - **E-Mails aus Apple Mail** auf die Leinwand ziehen: Die Karte verweist auf die Mail und findet sie auch nach dem Verschieben in ein anderes Postfach.
 - **Schnellablage** *(Opt-in, aus)*: ⌃⌥⌘F legt die in Mail markierten Nachrichten oder die offene Seite aus Safari bzw. Chrome auf die Leinwand. macOS fragt dafür nach der Automations-Erlaubnis.
 - Links holen automatisch Titel und Favicon; eingefügte Bilder/Screenshots werden als Karte gesichert.
@@ -35,7 +35,7 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 **Finden**
 
 - Volltextsuche über Name **und** Inhalt (FTS5): PDF-Text, OCR, IDML, SVG-Text, Ordnerinhalte, Tags.
-- **⌘K-Schnellsuche** über **alle Leinwände** hinweg – springt direkt zum Treffer.
+- **⌘K-Schnellsuche** über **alle Leinwände** hinweg – findet auch Kommentare, Notizzettel und Textfelder und springt direkt zum Treffer.
 - **Schlagworte (Tags)** je Karte, als Filter anklickbar.
 - **Sammlungen** (Seitenleiste, ⌘1 bis ⌘3): gespeicherte Abfragen über alle Leinwände, etwa „Tag *kunde*, nicht in einer Mappe, länger als ein Jahr unberührt“. Sieben Vorlagen liegen bei; eigene lassen sich anlegen und löschen (mit Rückfrage).
 - **Aktivität und Versionen**: Karten nach Datum sortiert (Heute, Gestern, Diese Woche, Letzte Woche, Dieser Monat, Älter) und Fassungen wie `v1`, `v2`, `final` eines Dokuments auf einen Blick.
@@ -51,12 +51,13 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 - Mehrfachauswahl (Rahmen ziehen oder ⇧-Klick) → **Ausrichten, Verteilen, am Raster einrasten, als Gitter anordnen, in eine Mappe fassen**.
 - **Textfelder, farbige Notizzettel**, Verbindungslinien mit **Beschriftung**, Überschriften-Stile.
 - **Links auf Leinwände und Bereiche** (Rechtsklick → „Link kopieren“): in Things oder anderen Programmen eingefügt, springt ein Klick genau dorthin.
-- **Wiedervorlage** an Karten: Die Seitenleisten zeigen, was wann wieder ansteht.
+- **Wiedervorlage** an Karten (auch für mehrere auf einmal): Die Seitenleisten zeigen, was wann wieder ansteht.
 
 **Planen (Kanban-Boards)**
 
 - Mehrere Boards, offline in der Bibliothek, als Reiter neben den Leinwänden: Spalten, Karten ziehen, Labels, Fälligkeit, Archiv, Widerrufen.
 - **Ordner und Dateien** an Board oder Karte hängen (auch per Ziehen aus dem Finder), auf Wunsch gleich ein Board mit Projektordner. Fundus ändert an den Dateien nichts.
+- **Weblinks** aus dem Browser aufs Board ziehen; Karten auf ein **anderes Board** verschieben.
 - Seitenleiste mit Boards, „Fällig“ und verknüpften Ordnern; ⌘K findet auch die Karten aller Boards.
 - Ein Board lässt sich als Objekt **auf die Leinwand** legen; Karten werden auch dort verschoben.
 - Rechtsklick auf der Leinwand → **Auf Board setzen**; Boards und Karten duplizieren, Übersicht als Text kopieren, Termine als Kalenderdatei (.ics) sichern.
@@ -65,7 +66,7 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 
 - **Datei-Lesezeichen** heilen verschobene/umbenannte Dateien automatisch.
 - **Gesundheits-Check**: fehlende Dateien, tote Web-Links und Dubletten auf einen Blick.
-- **Automatische Sicherung** der Datenbank auf ein externes oder Netzlaufwerk (alle 2 Tage; zusätzlich wöchentlich ein großes Backup inkl. Vorschauen).
+- **Automatische Sicherung** von Datenbank und eingefügten Bildern auf ein externes oder Netzlaufwerk (alle 2 Tage; zusätzlich wöchentlich ein großes Backup inkl. Vorschauen), **Zurückspielen** aus den Einstellungen.
 - **Sync-Schutz** für Bibliotheken in einem Cloud-Ordner: Fundus warnt bei Konfliktkopien, ersetzten oder geänderten Dateien, störenden Nebendateien und einer Bibliothek, die laut Sperrdatei schon auf einem anderen Mac offen ist. Es **gleicht nichts ab** (siehe „Datenhaltung“).
 - **Widerrufen und Wiederholen** (⌘Z, ⇧⌘Z, bis zu 80 Schritte je Leinwand); Löschen einer Leinwand oder Sammlung fragt vorher nach.
 
@@ -73,7 +74,7 @@ Scans, IDML/InDesign-Text und Office-Dokumenten. So entsteht ein visueller, durc
 
 - Karte per Drag in den **Finder** oder andere Apps ziehen.
 - Leinwand als **PNG/PDF** exportieren, als **Paket** (Dateien + Manifest) weitergeben oder **drucken**.
-- **HTML-Paket** (Datei → Exportieren → Als HTML-Paket): ein Ordner mit Betrachter (Verschieben, Zoomen, Suche, Präsentation), der in jedem Browser ohne Fundus läuft. Kommentare sind nur auf Wunsch dabei.
+- **HTML-Paket** (Ablage → Exportieren → Als HTML-Paket): ein Ordner mit Betrachter (Verschieben, Zoomen, Suche, Präsentation), der in jedem Browser ohne Fundus läuft. Kommentare sind nur auf Wunsch dabei.
 - **Präsentation** (⌘⌥P, ab dem gewählten Bereich ⇧⌘⌥P): Die Bereiche einer Leinwand werden Folien im Vollbild, mit Pfeiltasten, Zahl + ↩, „B“ für schwarz und „?“ für alle Tasten.
 - **Spotlight und Kurzbefehle** *(Opt-in, aus)*: Karten und Leinwände in der Spotlight-Suche; Aktionen für die Kurzbefehle-App und Siri. Einstellungen → „Spotlight & Kurzbefehle“.
 
@@ -207,6 +208,7 @@ Mac eine Vorschau (QuickLook-abhängig); dann zeigt Fundus ein Typ-Symbol.
 |-------------------------------------------------|---------------------------|
 | Schnell finden (alle Leinwände)                 | ⌘K                        |
 | Schnellablage aus Mail, Safari, Chrome (Opt-in) | ⌃⌥⌘F                      |
+| Dateien hinzufügen / Alles auswählen            | ⌘O / ⌘A                   |
 | Textfeld / Notizzettel / Link / Mappe / Bereich | ⌘T / ⇧⌘T / ⌘L / ⇧⌘O / ⇧⌘B |
 | Verbinden                                       | ⌘U                        |
 | Neue Leinwand                                   | ⌘N                        |
@@ -225,6 +227,14 @@ Fläche ziehen, Schnellvorschau = **Leertaste** antippen, Fenster auf Bildschirm
 ---
 
 ## Änderungsprotokoll
+
+**1.5.1**
+
+- Neu: Dateien und Ordner per Dialog hinzufügen (⌘O, Menü „Ablage“, Dock, leere Leinwand); Kommentare an Dateikarten.
+- Neu: ⌘K findet auch Notizzettel, Textfelder und Kommentare; Schlagworte und Wiedervorlage für mehrere Karten; alle späteren Termine sichtbar.
+- Neu: Sicherung in den Einstellungen zurückspielen; „Öffnen mit“; im Kanban Web-Links hineinziehen und Karten auf ein anderes Board verschieben.
+- Schneller: viele markierte Karten ziehen. Export und Drucken stehen jetzt im Menü „Ablage“.
+- Behoben: Vorschaubilder verschwanden nach Duplizieren und Löschen; die InDesign-Vorschau konnte ein offenes Dokument schließen; Sicherungen ließen eingefügte Screenshots aus; PowerPoint-Dateien ohne Notizen wurden nicht durchsucht; die Reparatur konnte die falsche gleichnamige Datei verknüpfen.
 
 **1.5**
 

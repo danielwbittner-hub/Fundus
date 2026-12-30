@@ -41,6 +41,9 @@ struct KanbanDetail: View {
                         .padding(6)
                         .background(RoundedRectangle(cornerRadius: Design.radius.control, style: .continuous).fill(Design.hoverFlaeche))
                         .accessibilityLabel("Notiz")
+                    ForEach(links(karte.notiz), id: \.self) { l in   // im Feld getippt oder hineingezogen: hier anklickbar
+                        Link(l.absoluteString, destination: l).font(Design.schrift.klein).lineLimit(1).truncationMode(.middle)
+                    }
                 }
                 KanbanDetailVerweise(kanban: kanban, karte: karte)
                 HStack {
@@ -63,8 +66,14 @@ struct KanbanDetail: View {
         .overlay(RoundedRectangle(cornerRadius: Design.radius.karte, style: .continuous)
             .strokeBorder(kanban.ablageZiel == .karte(karte.id) ? Design.akzent : .clear, lineWidth: 2)
             .allowsHitTesting(false))
-        .onDrop(of: [.fileURL], isTargeted: kanban.schwebt(ueber: .karte(karte.id))) { app.kanbanNimm($0, an: .karte(karte.id)) }
+        .onDrop(of: [.fileURL, .url], isTargeted: kanban.schwebt(ueber: .karte(karte.id))) { app.kanbanNimm($0, an: .karte(karte.id)) }
         .onChange(of: feld) { _, _ in kanban.beendeTextSchritt() }
+    }
+
+    private func links(_ text: String) -> [URL] {
+        guard text.contains("://"), let d = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
+        let gefunden = d.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url)
+        return Array(NSOrderedSet(array: gefunden.filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") })) as? [URL] ?? []
     }
 
     private func gruppe<Inhalt: View>(_ titel: String, @ViewBuilder _ inhalt: () -> Inhalt) -> some View {

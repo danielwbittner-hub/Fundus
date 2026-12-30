@@ -28,17 +28,30 @@ enum WebErfassung {
         return (titel, icon, false)
     }
 
-    /// Prüft, ob eine Adresse erreichbar ist (für den Gesundheits-Check). Erst
-    /// HEAD, bei Ablehnung GET (mit kleinem Deckel). Netzwerkfehler/4xx/5xx → nein.
-    static func erreichbar(_ adresse: String) async -> Bool {
+    /// Prüft, ob eine Adresse erreichbar ist (für den Gesundheits-Check). true = ja, false = nein (Netzwerkfehler, 4xx, 5xx),
+    /// nil = nicht prüfbar: Reines http lässt macOS nicht zu, und unter https antwortet dort nichts.
+    static func erreichbar(_ adresse: String) async -> Bool? {
         guard let url = URL(string: adresse), istWeb(url) else { return false }
+        if url.scheme?.lowercased() == "http", var teile = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            teile.scheme = "https"
+            if let sicher = teile.url, await antwortet(sicher) == true { return true }
+        }
+        return await antwortet(url)
+    }
+
+    /// Erst HEAD, bei Ablehnung GET (mit kleinem Deckel). nil = macOS verweigert die unverschlüsselte Abfrage.
+    private static func antwortet(_ url: URL) async -> Bool? {
         var kopf = anfrage(url)
         kopf.httpMethod = "HEAD"
-        if let (_, resp) = try? await URLSession.shared.data(for: kopf),
-           let code = (resp as? HTTPURLResponse)?.statusCode {
-            if (200..<400).contains(code) { return true }
-            if code != 405 && code != 403 && code != 501 { return false }   // echte Fehler
-        }
+        do {
+            let (_, resp) = try await URLSession.shared.data(for: kopf)
+            if let code = (resp as? HTTPURLResponse)?.statusCode {
+                if (200..<400).contains(code) { return true }
+                if code != 405 && code != 403 && code != 501 { return false }   // echte Fehler
+            }
+        } catch let fehler as URLError where fehler.code == .appTransportSecurityRequiresSecureConnection {
+            return nil
+        } catch {}
         // Manche Server lehnen HEAD ab → mit GET gegenprüfen (nur Kopf lesen).
         guard let (_, resp) = await holeBegrenzt(anfrage(url), maxBytes: 4096),
               let code = resp?.statusCode else { return false }
@@ -158,11 +171,27 @@ enum WebErfassung {
         return URL(string: href, relativeTo: basis)?.absoluteURL
     }
 
-    private static func entschluessle(_ s: String) -> String {
+    private static let zeichenNamen: [String: String] = [
+        "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ", "shy": "",
+        "ndash": "–", "mdash": "—", "hellip": "…", "middot": "·", "bull": "•", "euro": "€", "copy": "©", "reg": "®", "trade": "™",
+        "lsquo": "‘", "rsquo": "’", "sbquo": "‚", "ldquo": "“", "rdquo": "”", "bdquo": "„", "laquo": "«", "raquo": "»",
+        "auml": "ä", "ouml": "ö", "uuml": "ü", "Auml": "Ä", "Ouml": "Ö", "Uuml": "Ü", "szlig": "ß",
+        "eacute": "é", "egrave": "è", "agrave": "à", "aacute": "á", "ccedil": "ç",
+    ]
+
+    /// HTML-Zeichencodes (`&amp;`, `&#8211;`, `&#x2019;`) in einem Durchgang auflösen; Unbekanntes bleibt stehen.
+    static func entschluessle(_ s: String) -> String {
+        guard s.contains("&"), let muster = try? NSRegularExpression(pattern: "&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});") else { return s }
         var t = s
-        let paare = ["&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"",
-                     "&#39;": "'", "&apos;": "'", "&nbsp;": " ", "&#x27;": "'"]
-        for (k, v) in paare { t = t.replacingOccurrences(of: k, with: v) }
+        for treffer in muster.matches(in: s, range: NSRange(s.startIndex..., in: s)).reversed() {
+            guard let ganz = Range(treffer.range, in: t), let innen = Range(treffer.range(at: 1), in: t) else { continue }
+            let code = t[innen]
+            let ersatz: String?
+            if code.hasPrefix("#x") || code.hasPrefix("#X") { ersatz = UInt32(code.dropFirst(2), radix: 16).flatMap(Unicode.Scalar.init).map { String($0) } }
+            else if code.hasPrefix("#") { ersatz = UInt32(code.dropFirst()).flatMap(Unicode.Scalar.init).map { String($0) } }
+            else { ersatz = zeichenNamen[String(code)] }
+            if let ersatz { t.replaceSubrange(ganz, with: ersatz) }
+        }
         return t
     }
 }

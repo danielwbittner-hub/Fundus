@@ -45,7 +45,7 @@ enum SyncSchutz {
     }
 
     /// Version 1.2 setzt die Datei bei jedem Öffnen wieder auf WAL – kein Fehler, aber dann liegen die Nebendateien wieder im Ordner.
-    static let versionsHinweis = "Gilt ab dem nächsten Öffnen. Auf allen Macs mit dieser Bibliothek muss FUNDUS 1.3 laufen: Version 1.2 stellt die Datei bei jedem Öffnen wieder auf WAL um."
+    static let versionsHinweis = "Gilt ab dem nächsten Öffnen. Auf allen Macs mit dieser Bibliothek muss mindestens FUNDUS 1.3 laufen: Version 1.2 stellt die Datei bei jedem Öffnen wieder auf WAL um."
 
     /// Automatisch: Sync-Ordner, Netzlaufwerk oder Cloud-Platzhalter → DELETE (keine -wal/-shm im Ordner), sonst WAL.
     static func journal(sync: SyncErkennung.Befund, wahl: JournalWahl) -> Datenbank.Journal {

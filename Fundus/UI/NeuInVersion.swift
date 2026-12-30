@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// „Neu in FUNDUS 1.5“: eine kurze Seite, die ein Nutzer, der FUNDUS schon kennt, nach dem Update genau einmal sieht (Merker
+/// „Neu in FUNDUS 1.5.1“: eine kurze Seite, die ein Nutzer, der FUNDUS schon kennt, nach dem Update genau einmal sieht (Merker
 /// `neuInVersionGesehen` in den Einstellungen; neu installierte Apps setzen ihn beim ersten Start gleich). Sie sperrt nichts: Sie erscheint erst,
-/// wenn eine Sammlung offen ist und kein anderes Sheet im Weg steht, und lässt sich jederzeit über Hilfe → „Neu in FUNDUS 1.5“ wieder öffnen.
+/// wenn eine Sammlung offen ist und kein anderes Sheet im Weg steht, und lässt sich jederzeit über Hilfe → „Neu in FUNDUS 1.5.1“ wieder öffnen.
 /// Eine neue Version bekommt eine neue `seite` und neue Punkte.
 enum NeuInVersion {
-    static let seite = "1.5"
+    static let seite = "1.5.1"
     static let schluessel = "neuInVersionGesehen"
 
     /// Soll die Seite jetzt erscheinen? Ja, solange der gemerkte Stand nicht die aktuelle Seite ist.
@@ -35,18 +35,20 @@ enum NeuInVersion {
     }
 
     static let neu: [Punkt] = [
-        Punkt(symbol: "envelope", titel: "Mails auf die Leinwand",
-              text: "Eine Mail aus Apple Mail auf die Leinwand ziehen: Die E-Mail-Karte findet sie auch dann, wenn du sie in ein anderes Postfach legst."),
-        Punkt(symbol: "link", titel: "Links auf Leinwände und Bereiche",
-              text: "Rechtsklick auf einen Leinwand-Reiter oder Bereich → „Link kopieren“. In Things oder anderswo eingefügt, springt ein Klick genau dorthin."),
-        Punkt(symbol: "bell", titel: "Wiedervorlage",
-              text: "Rechtsklick auf eine Karte → „Wiedervorlage“. Die Seitenleisten zeigen, was wann wieder ansteht."),
-        Punkt(symbol: "paintbrush", titel: "Gestaltung „Schlicht“",
-              text: "Papierweiß, Space Grotesk, eckig, feine Linien, wie dwbkd.de. Du schaltest sie in den Einstellungen unter „Darstellung“ ein.",
-              ziel: .darstellung),
-        Punkt(symbol: "externaldrive", titel: "Zwei Macs: beide aktualisieren",
-              text: "Öffne eine Bibliothek nie auf zwei Macs zugleich; beide brauchen FUNDUS \(seite), sonst fehlen auf dem einen Wiedervorlagen und Links.",
+        Punkt(symbol: "doc.badge.plus", titel: "Dateien hinzufügen",
+              text: "Ohne Ziehen: ⌘O, das Menü „Ablage“, das neue Symbol im Dock oder der Knopf auf der leeren Leinwand. Mehrere Dateien liegen nebeneinander."),
+        Punkt(symbol: "text.bubble", titel: "Kommentare an Dateikarten",
+              text: "Karte wählen, auf die Sprechblase klicken, ↩ sichert. Der Kommentar steht auf der Karte und wird bei der Suche gefunden."),
+        Punkt(symbol: "magnifyingglass", titel: "⌘K findet mehr",
+              text: "Die Schnellsuche durchsucht jetzt auch Notizzettel, Textfelder und Kommentare. Treffer im Namen stehen vorn."),
+        Punkt(symbol: "hare", titel: "Schneller ziehen",
+              text: "Viele markierte Karten folgen der Maus jetzt flüssig. ⌘A markiert alles, bei einer Textsuche nur die Treffer."),
+        Punkt(symbol: "externaldrive", titel: "Sicherung zurückspielen",
+              text: "Geht jetzt direkt in den Einstellungen. An zwei Macs gilt weiter: nie gleichzeitig öffnen, beide brauchen FUNDUS 1.5 oder neuer.",
               ziel: .sync),
+        Punkt(symbol: "envelope", titel: "Aus 1.5",
+              text: "Mails auf die Leinwand, Links auf Leinwände und Bereiche, Wiedervorlage und die Gestaltung „Schlicht“.",
+              ziel: .darstellung),
     ]
 
     /// Vom Nutzer erst einzuschalten (Standard AUS).
@@ -57,7 +59,7 @@ enum NeuInVersion {
     ]
 }
 
-/// Das Sheet „Neu in FUNDUS 1.5“ (Wurzel, `app.zeigeNeu`).
+/// Das Sheet „Neu in FUNDUS 1.5.1“ (Wurzel, `app.zeigeNeu`).
 struct NeuInVersionSheet: View {
     @EnvironmentObject var app: AppModell
     @Environment(\.openSettings) private var oeffneEinstellungen

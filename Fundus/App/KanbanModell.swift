@@ -33,13 +33,16 @@ final class KanbanModell: ObservableObject {
     }()
 
     private var ablage: Ablage?
-    private var undoStapel: [KanbanBoard] = []
-    private var redoStapel: [KanbanBoard] = []
+    /// Ein Schritt: der Stand des gezeigten Boards – beim Verschieben auf ein anderes dazu, welche Karte wohin ging.
+    private struct Stand { var board: KanbanBoard; var umzug: Umzug? = nil }
+    private struct Umzug { let karte: String; let ziel: String; let spalte: String }
+    private var undoStapel: [Stand] = []
+    private var redoStapel: [Stand] = []
     /// Laufende Texteingabe („Karte/Feld“): Sie ist EIN Schritt, nicht einer je Tastendruck.
     private var textSchritt: String?
     /// Noch zu schreibende Boards. Ein einziger Schreiber nimmt sie nacheinander: Die Reihenfolge stimmt, und schnelle Folgen
     /// (Tippen) fallen zu einem Schreibvorgang zusammen.
-    private var offen: Set<String> = []
+    private var offen: [String] = []   // Reihenfolge zählt: Beim Verschieben einer Karte muss das Ziel zuerst geschrieben werden
     private var fehlgeschlagen: Set<String> = []
     private var schreiber: Task<Void, Never>?
 
@@ -68,16 +71,18 @@ final class KanbanModell: ObservableObject {
         if !fehlgeschlagen.isEmpty {   // ein letzter Versuch
             let nochmal = fehlgeschlagen
             fehlgeschlagen = []
-            nochmal.forEach(speichere)
+            nochmal.forEach { speichere($0) }
         }
         await schreiber?.value
     }
 
-    private func speichere(_ id: String) {
-        offen.insert(id)
+    private func speichere(_ id: String, zuerst: Bool = false) {
+        if zuerst { offen.removeAll { $0 == id }; offen.insert(id, at: 0) }
+        else if !offen.contains(id) { offen.append(id) }
         guard schreiber == nil, let ablage else { return }
         schreiber = Task {
-            while let id = offen.popFirst() {
+            while !offen.isEmpty {
+                let id = offen.removeFirst()
                 if let b = boards.first(where: { $0.id == id }) {
                     if await ablage.speichereKanban(b) { fehlgeschlagen.remove(id) }
                     else { fehlgeschlagen.insert(id); melde("Das Board ließ sich nicht in der Bibliothek speichern.") }
@@ -141,15 +146,41 @@ final class KanbanModell: ObservableObject {
         var neu = boards[i]
         arbeit(&neu)
         guard neu != boards[i] else { return }
-        if schluessel == nil || schluessel != textSchritt {
-            undoStapel.append(boards[i])
-            if undoStapel.count > 80 { undoStapel.removeFirst() }
-            redoStapel = []
-        }
+        if schluessel == nil || schluessel != textSchritt { merke(Stand(board: boards[i])) }
         textSchritt = schluessel
         boards[i] = neu
         aktualisiereFlags()
         speichere(neu.id)
+    }
+
+    private func merke(_ stand: Stand) {
+        undoStapel.append(stand)
+        if undoStapel.count > 80 { undoStapel.removeFirst() }
+        redoStapel = []
+    }
+
+    /// Eine Karte des gezeigten Boards auf ein anderes verschieben, in die gleichnamige Spalte (sonst die erste). Labels gehören
+    /// zum Board: Es bleiben die, die es drüben unter demselben Namen gibt. Ein Widerrufen-Schritt.
+    func verschiebe(karte id: String, aufBoard ziel: String) {
+        guard let i = boards.firstIndex(where: { $0.id == aktiv }), let j = boards.firstIndex(where: { $0.id == ziel }), i != j,
+              let o = boards[i].ort(id), var karte = boards[i].karte(id), !boards[j].spalten.isEmpty else { return }
+        let name = boards[i].spalten[o.spalte].name
+        let spalte = boards[j].spalten.first { $0.name.caseInsensitiveCompare(name) == .orderedSame } ?? boards[j].spalten[0]
+        let labelNamen = Set(boards[i].labels.filter { karte.labels.contains($0.id) }.map { $0.name.lowercased() })
+        karte.labels = Set(boards[j].labels.filter { labelNamen.contains($0.name.lowercased()) }.map(\.id))
+        merke(Stand(board: boards[i], umzug: Umzug(karte: id, ziel: ziel, spalte: spalte.id)))
+        textSchritt = nil
+        boards[i].entferne(karte: id)
+        lege(karte, in: spalte.id, board: j)
+        if offeneKarte == id { offeneKarte = nil }
+        aktualisiereFlags()
+        speichere(boards[i].id); speichere(ziel, zuerst: true)   // Ziel zuerst: Die Zeile zieht um, statt erst zu verschwinden
+        melde("Nach „\(boards[j].name)“ verschoben.")
+    }
+
+    private func lege(_ karte: KanbanKarte, in spalte: String, board j: Int) {
+        guard let s = boards[j].spalten.firstIndex(where: { $0.id == spalte }) else { return }
+        boards[j].spalten[s].karten.insert(karte, at: 0)
     }
 
     /// Ein bestimmtes Board ändern. Das gezeigte läuft über `aendere` (mit Widerrufen); ein anderes (auf der Leinwand) wird nur
@@ -186,14 +217,35 @@ final class KanbanModell: ObservableObject {
 
     private func tausche(zurueck: Bool) {
         guard let i = boards.firstIndex(where: { $0.id == aktiv }),
-              var s = zurueck ? undoStapel.popLast() : redoStapel.popLast() else { return }
-        if zurueck { redoStapel.append(boards[i]) } else { undoStapel.append(boards[i]) }
+              let stand = zurueck ? undoStapel.popLast() : redoStapel.popLast() else { return }
+        var s = stand.board
+        var andere: String?
+        if let u = stand.umzug {
+            // Die Karte steht auf genau einem Board: Sie verlässt das eine, wenn sie auf dem anderen wieder erscheint.
+            guard let j = boards.firstIndex(where: { $0.id == u.ziel }) else { return aktualisiereFlags() }
+            if zurueck {
+                guard boards[j].karte(u.karte) != nil else { return aktualisiereFlags() }
+                boards[j].entferne(karte: u.karte)
+            } else {
+                guard var karte = boards[i].karte(u.karte) else { return aktualisiereFlags() }
+                let namen = Set(boards[i].labels.filter { karte.labels.contains($0.id) }.map { $0.name.lowercased() })
+                karte.labels = Set(boards[j].labels.filter { namen.contains($0.name.lowercased()) }.map(\.id))
+                lege(karte, in: u.spalte, board: j)
+            }
+            andere = u.ziel
+        }
+        let gegen = Stand(board: boards[i], umzug: stand.umzug)
+        if zurueck { redoStapel.append(gegen) } else { undoStapel.append(gegen) }
         s.name = boards[i].name   // Umbenennen ist kein Schritt
         boards[i] = s
         textSchritt = nil
         if let k = offeneKarte, s.karte(k) == nil { offeneKarte = nil }
         aktualisiereFlags()
         speichere(s.id)
+        if let andere {   // das Board, auf dem die Karte jetzt steht, zuerst
+            speichere(andere)
+            speichere(zurueck ? s.id : andere, zuerst: true)
+        }
     }
 
     // MARK: Verknüpfungen

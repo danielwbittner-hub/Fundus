@@ -31,7 +31,7 @@ enum Chrome {
     static var dockHoehe: CGFloat { dockKnopf.kante + 2 * dockPadding }
     /// Objekt-Werkzeuge im Dock, danach (nach einem Trenner) Verbinden, dann (nach einem Trenner) Widerrufen/Wiederholen.
     /// Tooltip, Symbol und Kürzel kommen aus `Werkzeugbefehl`/`Tastenkuerzel`.
-    static let dockObjekte: [Werkzeugbefehl] = [.textfeld, .zettel, .link, .ordner, .bereich, .board]
+    static let dockObjekte: [Werkzeugbefehl] = [.dateien, .textfeld, .zettel, .link, .ordner, .bereich, .board]
     /// „Board“ trägt als einziger Knopf auch seinen Namen.
     static let dockBoardBreite: CGFloat = 80
     static let dockBefehle: [Werkzeugbefehl] = dockObjekte + [.verbinden, .widerrufen, .wiederholen]

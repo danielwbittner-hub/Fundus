@@ -333,7 +333,7 @@ struct EinstellungsZeile<Steuerung: View>: View {
         VStack(alignment: .leading, spacing: Design.abstand.xs) {
             HStack(spacing: Design.abstand.l) {
                 Text(titel).font(Design.schrift.text).foregroundStyle(Design.text.primaer)
-                Spacer(minLength: Design.abstand.m)
+                Spacer(minLength: 0)   // der Abstand der Zeile reicht; mehr brach „Journal“ neben dem Dreifach-Schalter um
                 steuerung()
             }
             if let detail {

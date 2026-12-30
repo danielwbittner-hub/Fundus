@@ -53,7 +53,7 @@ struct Kuerzel: Codable, Equatable {
 /// Alle per Tastatur ansteuerbaren Werkzeuge/Befehle.
 enum Werkzeugbefehl: String, CaseIterable, Identifiable {
     case schnellsuche
-    case textfeld, zettel, link, ordner, bereich, board, verbinden
+    case dateien, textfeld, zettel, link, ordner, bereich, board, verbinden
     case neueLeinwand
     case vergroessern, verkleinern, einpassen, zoomReset
     case widerrufen, wiederholen
@@ -67,6 +67,7 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
         switch self {
         case .schnellsuche: return "Schnell finden"
         case .gesundheit: return "Gesundheits-Check"
+        case .dateien: return "Dateien hinzufügen"
         case .textfeld: return "Textfeld"
         case .board: return "Kanban-Board"
         case .zettel: return "Notizzettel"
@@ -94,6 +95,7 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
         switch self {
         case .schnellsuche: return "magnifyingglass"
         case .gesundheit: return "stethoscope"
+        case .dateien: return "doc.badge.plus"
         case .textfeld: return "character.textbox"
         case .zettel: return "note.text"
         case .link: return "globe"
@@ -119,7 +121,7 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
     var gruppe: String {
         switch self {
         case .schnellsuche: return "Finden"
-        case .textfeld, .zettel, .link, .ordner, .bereich, .board, .verbinden: return "Objekte anlegen"
+        case .dateien, .textfeld, .zettel, .link, .ordner, .bereich, .board, .verbinden: return "Objekte anlegen"
         case .neueLeinwand: return "Leinwände"
         case .vergroessern, .verkleinern, .einpassen, .zoomReset, .seitenleiste, .abschnittBereiche, .abschnittSammlungen, .abschnittAktivitaet,
              .praesentation, .praesentationAbBereich:
@@ -133,6 +135,7 @@ enum Werkzeugbefehl: String, CaseIterable, Identifiable {
     var standard: Kuerzel {
         switch self {
         case .schnellsuche: return Kuerzel(taste: "k")
+        case .dateien: return Kuerzel(taste: "o")
         case .textfeld: return Kuerzel(taste: "t")
         case .zettel: return Kuerzel(taste: "t", shift: true)
         case .link: return Kuerzel(taste: "l")

@@ -45,10 +45,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// App entgegen und legt sie auf der aktuellen Leinwand ab.
     @objc func anFundusSenden(_ pboard: NSPasteboard, userData: String?,
                               error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
-        DispatchQueue.main.async {
+        let kopie = pboard.fundusKopie()   // sofort lesen: die Ablage gehört der sendenden App
+        Task { @MainActor in
             NSApp.activate(ignoringOtherApps: true)
-            AppModell.shared?.empfangeVonDienst(pboard)
+            for _ in 0..<100 where AppModell.shared == nil { try? await Task.sleep(nanoseconds: 100_000_000) }   // Kaltstart
+            AppModell.shared?.legeAbSobaldMoeglich(kopie)
         }
+    }
+}
+
+extension NSPasteboard {
+    /// Eigene Kopie aller Einträge: Die Ablage eines Dienstes gehört der sendenden App und kann danach neu beschrieben werden.
+    func fundusKopie() -> NSPasteboard {
+        let kopie = NSPasteboard.withUniqueName()
+        kopie.writeObjects((pasteboardItems ?? []).map { alt in
+            let neu = NSPasteboardItem()
+            for typ in alt.types { if let d = alt.data(forType: typ) { neu.setData(d, forType: typ) } }
+            return neu
+        })
+        return kopie
     }
 }
 
@@ -85,13 +100,26 @@ struct FundusApp: App {
         }
         .windowStyle(.titleBar)
         .commands {
-            CommandGroup(replacing: .newItem) {}
-            CommandGroup(after: .importExport) {   // Datei → Exportieren (die übrigen Exporte stehen unter „Ansicht“)
+            CommandGroup(replacing: .newItem) {
+                Button("Dateien hinzufügen …") { app.waehleDateien() }
+                    .kuerzel(kuerzel.kuerzel(.dateien)).disabled(app.praesentiert || app.kanbanAktiv)
+            }
+            CommandGroup(after: .importExport) {   // Ablage → Exportieren und Drucken (Mac-Gewohnheit)
                 Menu("Exportieren") {
+                    Group {
+                        Button("Leinwand als Bild …") { app.exportiereLeinwand(alsPDF: false) }
+                            .keyboardShortcut("e", modifiers: .command)
+                        Button("Leinwand als PDF …") { app.exportiereLeinwand(alsPDF: true) }
+                            .keyboardShortcut("e", modifiers: [.command, .shift])
+                        Button("Als Paket …") { app.exportierePaket(nurAuswahl: false) }
+                    }
+                    .disabled(app.praesentiert || app.kanbanAktiv)
                     Button("Als HTML-Paket …") { app.oeffneHTMLExport() }
                         .disabled(app.praesentiert || app.htmlExportLaeuft || app.kanbanAktiv)
                     if app.htmlExportLaeuft { Button("HTML-Export abbrechen") { app.brecheHTMLExportAb() }.disabled(app.praesentiert) }
                 }
+                Button("Leinwand drucken …") { app.druckeLeinwand() }
+                    .keyboardShortcut("p", modifiers: .command).disabled(app.praesentiert || app.kanbanAktiv)
             }
             CommandGroup(replacing: .appInfo) {
                 Button("Über FUNDUS") { app.zeigeUeber() }.disabled(app.praesentiert)
@@ -101,6 +129,8 @@ struct FundusApp: App {
                     .keyboardShortcut("?", modifiers: .command).disabled(app.praesentiert || app.sperrFrage != nil || app.zeigeNeu)   // zwei Sheets an einer Ansicht: die Sperr-Frage darf nie verdeckt hängen, „Neu“ und Hilfe nie zugleich
                 Button("Neu in FUNDUS \(NeuInVersion.seite)") { app.zeigeNeueSeite() }
                     .disabled(app.praesentiert || app.sperrFrage != nil || !app.bereit || HauptAnsicht.ueberlagerungOffen(app))   // nie über ein offenes Sheet (die Menüleiste sperrt kein Sheet)
+                Divider()
+                Link("Neueste Version auf GitHub …", destination: URL(string: "https://github.com/danielwbittner-hub/Fundus/releases/latest")!)
             }
             // Während der Präsentation ändert kein Menübefehl die Leinwand: Im Vollbild ist die Menüleiste versteckt, im Fenster
             // (Aufnahmen, Selbsttests) erreichbar – darum sind alle Befehle außer „Präsentation“ dann gesperrt.
@@ -108,7 +138,7 @@ struct FundusApp: App {
                 Group {
                     Button("Schnell finden …") { app.oeffnePalette() }
                         .kuerzel(kuerzel.kuerzel(.schnellsuche))
-                    Button("Gesundheits-Check …") { app.zeigeGesundheit = true }
+                    Button("Gesundheits-Check …") { app.gesundheit = nil; app.zeigeGesundheit = true }   // nie ein alter Bericht
                         .kuerzel(kuerzel.kuerzel(.gesundheit))
                 }
                 .disabled(app.praesentiert)
@@ -162,14 +192,6 @@ struct FundusApp: App {
                     Button("Verkleinern") { app.zoomStufe(0.8) }.kuerzel(kuerzel.kuerzel(.verkleinern))
                     Button("Alles einpassen") { app.alleEinpassen() }.kuerzel(kuerzel.kuerzel(.einpassen))
                     Button("Zoom zurücksetzen (100 %)") { app.zoomZuruecksetzen() }.kuerzel(kuerzel.kuerzel(.zoomReset))
-                    Divider()
-                    Button("Leinwand als Bild exportieren …") { app.exportiereLeinwand(alsPDF: false) }
-                        .keyboardShortcut("e", modifiers: .command)
-                    Button("Leinwand als PDF exportieren …") { app.exportiereLeinwand(alsPDF: true) }
-                        .keyboardShortcut("e", modifiers: [.command, .shift])
-                    Button("Paket exportieren …") { app.exportierePaket(nurAuswahl: false) }
-                    Button("Leinwand drucken …") { app.druckeLeinwand() }
-                        .keyboardShortcut("p", modifiers: .command)
                 }
                 .disabled(app.praesentiert || app.kanbanAktiv)
                 Divider()
@@ -373,6 +395,11 @@ struct HauptAnsicht: View {
                 MainActor.assumeIsolated { app.fuegeAusZwischenablage() }
                 return nil
             }
+            if ev.modifierFlags.intersection([.command, .shift, .option, .control]) == .command, kontextLeinwand,   // ⌘A → alles
+               ev.charactersIgnoringModifiers?.lowercased() == "a" {
+                MainActor.assumeIsolated { app.markiereAlles() }
+                return nil
+            }
             if ev.keyCode == 49, kontextLeinwand {   // Leertaste gedrückt halten → Schwenken
                 if ev.isARepeat { return nil }
                 // Offenes QuickLook-Panel schließt sich bei Leertaste selbst – dann
@@ -450,9 +477,9 @@ struct HauptAnsicht: View {
                 Text("Die Mappe „\(app.kandidatName)“ wird aufgelöst – die Karten bleiben erhalten.")
             case .karte(let id):
                 if app.eintraege.first(where: { $0.id == id })?.istKanban == true {
-                    Text("„\(app.kandidatName)“ wird von der Pinnwand entfernt. Das Board selbst und seine Karten bleiben erhalten. Mit ⌘Z holst du es zurück.")
+                    Text("„\(app.kandidatName)“ wird von der Leinwand entfernt. Das Board selbst und seine Karten bleiben erhalten. Mit ⌘Z holst du es zurück.")
                 } else {
-                    Text("„\(app.kandidatName)“ wird von der Pinnwand entfernt. Die Originaldatei bleibt erhalten. Mit ⌘Z holst du die Karte zurück; in älteren Sicherungen steht sie weiter.")
+                    Text("„\(app.kandidatName)“ wird von der Leinwand entfernt. Die Originaldatei bleibt erhalten. Mit ⌘Z holst du die Karte zurück; in älteren Sicherungen steht sie weiter.")
                 }
             case .notiz:
                 Text("Das Textfeld wird gelöscht.")
@@ -531,8 +558,18 @@ struct HauptAnsicht: View {
             if leereLeinwand {
                 let seite = max(Chrome.kontextLinks(offen: seitenleisteOffen, vorhanden: SeitenleistenAbschnitt.vorhanden(in: app)),
                                 Chrome.rand + Chrome.miniBreite + Chrome.abstand)
-                LeerZustand(symbole: ["photo", "arrow.down.doc", "link"], titel: "Diese Leinwand ist noch leer",
-                            hinweis: "Zieh Dateien hierher oder drücke ⌘V.")
+                VStack(spacing: Design.abstand.l) {
+                    LeerZustand(symbole: ["photo", "arrow.down.doc", "link"], titel: "Diese Leinwand ist noch leer",
+                                hinweis: "Zieh Dateien oder Ordner hierher oder drücke ⌘V.\nDie Originale bleiben, wo sie sind.")
+                        .allowsHitTesting(false)
+                    Button("Dateien wählen …") { app.waehleDateien() }
+                        .buttonStyle(.fundus(.primaer))
+                        // Wer genau auf den Knopf zieht, soll nicht ins Leere ziehen.
+                        .onDrop(of: [.fileURL, .url, .plainText], delegate: AblegeZiel(app: app) { _ in
+                            CGPoint(x: (app.leinwandGroesse.width / 2 - app.schwenk.width) / app.zoom,
+                                    y: (app.leinwandGroesse.height / 2 - app.schwenk.height) / app.zoom)
+                        })
+                }
                     .padding(.horizontal, seite)
                     .padding(.top, Chrome.kontextOben)
                     .padding(.bottom, Chrome.untenFrei + Chrome.abstand)
@@ -541,7 +578,6 @@ struct HauptAnsicht: View {
             }
         }
         .hoverAnimation(value: leereLeinwand)   // die Animation gilt nur dem Hinweis, nicht der Leinwand darunter
-        .allowsHitTesting(false)
     }
 
     /// Das schwebende Chrome (Maße: `Chrome`): Kopfleiste oben, darunter links die Seitenleiste und daneben die Kontextzeile,

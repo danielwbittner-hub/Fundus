@@ -46,9 +46,37 @@ extension AppModell {
             _ = a.loadObject(ofClass: URL.self) { url, _ in DispatchQueue.main.async { urls[i] = url; gruppe.leave() } }
         }
         gruppe.notify(queue: .main) {
-            Task { @MainActor in await self.kanbanVerknuepfe(urls.compactMap { $0 }.filter(\.isFileURL), board: board, an: wohin) }
+            Task { @MainActor in
+                let alle = urls.compactMap { $0 }
+                self.kanbanNimmLinks(alle.filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }, board: board, an: wohin)
+                await self.kanbanVerknuepfe(alle.filter(\.isFileURL), board: board, an: wohin)
+            }
         }
         return true
+    }
+
+    /// Weblinks aus dem Browser: auf einer Spalte je eine neue Karte, auf einer Karte an ihre Notiz.
+    func kanbanNimmLinks(_ links: [URL], board: String, an wohin: KanbanAblage) {
+        guard !links.isEmpty else { return }
+        switch wohin {
+        case .spalte(let spalte):
+            if board == aktivesKanban { kanban.filterText = ""; kanban.filterLabel = nil }
+            kanban.aendere(board: board) { b in
+                for l in links.reversed() {   // neue Karten stehen oben: rückwärts bleibt die Reihenfolge
+                    guard let id = b.neueKarte((l.host ?? l.absoluteString).replacingOccurrences(of: "www.", with: ""), in: spalte) else { return }
+                    b.aendere(karte: id) { $0.notiz = l.absoluteString }
+                }
+            }
+        case .karte(let karte):
+            kanban.aendere(board: board) { b in
+                b.aendere(karte: karte) { k in
+                    for l in links where !k.notiz.contains(l.absoluteString) {
+                        k.notiz += (k.notiz.isEmpty || k.notiz.hasSuffix("\n") ? "" : "\n") + l.absoluteString
+                    }
+                }
+            }
+        case .board: break
+        }
     }
 
     /// „Neu verknüpfen …“ für ein fehlendes (oder falsches) Ziel – auch für ein Board, das gerade nicht gezeigt wird.

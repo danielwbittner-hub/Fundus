@@ -17,6 +17,7 @@ enum Paket {
 
         var benutzt = Set<String>()
         var kopiert = 0
+        var gescheitert = 0
         var dateiZeilen: [String] = []
         var linkZeilen: [String] = []
         var json: [[String: Any]] = []
@@ -30,6 +31,8 @@ enum Paket {
                 if (try? fm.copyItem(at: e.url, to: kopie)) != nil {
                     kopiert += 1
                     relativ = "Dateien/\(zielName)"
+                } else {
+                    gescheitert += 1
                 }
             }
             let tags = e.tagListe.map { "#\($0)" }.joined(separator: " ")
@@ -46,7 +49,7 @@ enum Paket {
                 linkZeilen.append(z)
             } else {
                 var z = "- **\(e.name)**"
-                if let r = relativ { z += " → `\(r)`" } else { z += " _(nicht gefunden)_" }
+                if let r = relativ { z += " → `\(r)`" } else { z += " _(nicht kopiert)_" }
                 z += "  \n  Pfad: `\(e.pfad)`"
                 if !tags.isEmpty { z += "  \n  Schlagworte: \(tags)" }
                 if !e.kommentar.isEmpty { z += "  \n  Notiz: \(e.kommentar)" }
@@ -60,11 +63,16 @@ enum Paket {
         if !dateiZeilen.isEmpty { md += "\n## Dateien & Objekte\n\n" + dateiZeilen.joined(separator: "\n") + "\n" }
         if !linkZeilen.isEmpty { md += "\n## Web-Links\n\n" + linkZeilen.joined(separator: "\n") + "\n" }
 
-        try? md.data(using: .utf8)?.write(to: wurzel.appendingPathComponent("Manifest.md"))
-        if let jd = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted]) {
-            try? jd.write(to: wurzel.appendingPathComponent("Manifest.json"))
+        do {
+            try Data(md.utf8).write(to: wurzel.appendingPathComponent("Manifest.md"))
+            let jd = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted])
+            try jd.write(to: wurzel.appendingPathComponent("Manifest.json"))
+        } catch {
+            return (false, wurzel, "Paket unvollständig: Das Manifest ließ sich nicht schreiben.")
         }
-        return (true, wurzel, "Paket erstellt: \(kopiert) Datei(en) + Manifest")
+        var meldung = "Paket erstellt: \(kopiert) Datei(en) + Manifest"
+        if gescheitert > 0 { meldung = "Paket unvollständig: \(gescheitert) Datei(en) ließen sich nicht kopieren (im Manifest markiert)." }
+        return (true, wurzel, meldung)
     }
 
     /// Dateiname eindeutig machen (name, name-2, name-3 …).

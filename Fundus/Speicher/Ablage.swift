@@ -393,6 +393,27 @@ actor Ablage {
                     [.text(pfad), .text((pfad as NSString).lastPathComponent), .ganz(id)])
     }
 
+    /// Von `namen` die Vorschaudateien, auf die keine Karte mehr zeigt – nur die dürfen weg: Kopien (⌥, Leinwand duplizieren)
+    /// teilen sich die Datei mit dem Original. Erst NACH dem Löschen der Zeilen fragen.
+    func ungenutzteVorschauen(_ namen: [String]) -> [String] {
+        guard !namen.isEmpty else { return [] }
+        let benutzt = Set(db.lies("SELECT DISTINCT vorschau FROM eintrag WHERE vorschau IS NOT NULL") { $0.text(0) })
+        return Set(namen).subtracting(benutzt).sorted()
+    }
+
+    /// Pfad, Zustand und Lesezeichen mehrerer Karten in einem Schritt; `ohneBild`: ihr Vorschaubild passt nicht mehr.
+    @discardableResult
+    func setzeVerknuepfungen(_ liste: [Verknuepfung], ohneBild: Set<Int>) -> Bool {
+        db.inTransaktion {
+            for v in liste {
+                db.schreibe("UPDATE eintrag SET pfad=?,name=?,zustand=?,lesezeichen=? WHERE id=?",
+                            [.text(v.pfad), .text((v.pfad as NSString).lastPathComponent), .text(v.zustand),
+                             v.lesezeichen.map { Datenbank.Wert.text($0) } ?? .leer, .ganz(v.id)])
+                if ohneBild.contains(v.id) { db.schreibe("UPDATE eintrag SET vorschau=NULL WHERE id=?", [.ganz(v.id)]) }
+            }
+        }
+    }
+
     /// `false` = nichts gelöscht (Transaktion gescheitert und zurückgerollt).
     @discardableResult
     func entferne(_ id: Int) -> Bool {
@@ -452,24 +473,24 @@ actor Ablage {
     /// Liefert die IDs, die zu `text` passen. Leerer Text → nil (keine Filterung).
     func suche(_ text: String) -> Set<Int>? {
         let roh = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !roh.isEmpty else { return nil }
+        return roh.isEmpty ? nil : passendeIDs(roh)
+    }
 
-        if fts5 {
-            let tokens = roh
-                .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                .filter { !$0.isEmpty }
-                .map { "\"\($0)\"*" }
-            guard !tokens.isEmpty else { return nil }
-            let anfrage = tokens.joined(separator: " ")
-            let ids = db.lies("SELECT rowid FROM volltext WHERE volltext MATCH ?",
-                              [.text(anfrage)]) { $0.ganz(0) }
-            return Set(ids)
-        } else {
-            let muster = "%\(roh)%"
-            let ids = db.lies("SELECT rowid FROM volltext WHERE name LIKE ? OR inhalt LIKE ?",
-                              [.text(muster), .text(muster)]) { $0.ganz(0) }
-            return Set(ids)
+    /// Karten, bei denen jedes Suchwort im Volltext ODER im Kommentar steht. Der Kommentar einer Dateikarte steht nicht im Volltext
+    /// (sein Tausch verlangte, die Datei neu zu lesen) und kommt deshalb hier dazu. nil = der Text enthält kein Suchwort.
+    private func passendeIDs(_ roh: String) -> Set<Int>? {
+        let worte = fts5 ? roh.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty } : [roh]
+        guard !worte.isEmpty else { return nil }
+        let kommentare = db.lies("SELECT id,kommentar FROM eintrag WHERE kommentar<>''") { ($0.ganz(0), $0.text(1)) }
+        var ergebnis: Set<Int>?
+        for w in worte {
+            var ids = Set(fts5
+                ? db.lies("SELECT rowid FROM volltext WHERE volltext MATCH ?", [.text("\"\(w)\"*")]) { $0.ganz(0) }
+                : db.lies("SELECT rowid FROM volltext WHERE name LIKE ? OR inhalt LIKE ?", [.text("%\(w)%"), .text("%\(w)%")]) { $0.ganz(0) })
+            for (id, k) in kommentare where k.range(of: w, options: [.caseInsensitive, .diacriticInsensitive]) != nil { ids.insert(id) }
+            ergebnis = ergebnis.map { $0.intersection(ids) } ?? ids
         }
+        return ergebnis
     }
 
     /// Suche über ALLE Leinwände hinweg – liefert Treffer mit Leinwand-Namen
@@ -477,32 +498,36 @@ actor Ablage {
     func globalSuche(_ text: String, grenze: Int = 50) -> [GlobalTreffer] {
         let roh = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !roh.isEmpty else { return [] }
-        var ids: [Int] = []
-        if fts5 {
-            let tokens = roh
-                .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                .filter { !$0.isEmpty }.map { "\"\($0)\"*" }
-            guard !tokens.isEmpty else { return [] }
-            ids = db.lies("SELECT rowid FROM volltext WHERE volltext MATCH ? LIMIT ?",
-                          [.text(tokens.joined(separator: " ")), .ganz(grenze * 4)]) { $0.ganz(0) }
-        } else {
-            let m = "%\(roh)%"
-            ids = db.lies("SELECT rowid FROM volltext WHERE name LIKE ? OR inhalt LIKE ? LIMIT ?",
-                          [.text(m), .text(m), .ganz(grenze * 4)]) { $0.ganz(0) }
-        }
+        let ids = passendeIDs(roh) ?? []
         guard !ids.isEmpty else { return [] }
-        let liste = ids.prefix(grenze * 4).map(String.init).joined(separator: ",")
-        return db.lies("""
+        let liste = ids.map(String.init).joined(separator: ",")
+        let alle = db.lies("""
             SELECT e.id, e.board_id, b.name, e.name, e.pfad, e.kategorie, e.tags
             FROM eintrag e JOIN board b ON b.id = e.board_id
             WHERE e.id IN (\(liste))
-            ORDER BY e.board_id, e.id DESC LIMIT \(grenze)
+            ORDER BY e.board_id, e.id DESC
         """) { z in
             GlobalTreffer(id: z.ganz(0), boardID: z.ganz(1), boardName: z.text(2),
                           name: z.text(3), pfad: z.text(4),
                           kategorie: .gespeichert(z.text(5), pfad: z.text(4)),
                           tags: z.text(6))
         }
+        // Treffer im Namen zuerst: Wer den Dateinamen tippt, erwartet die Datei oben, nicht eine, die ihn nur im Text erwähnt.
+        let worte = roh.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let imNamen = { (t: GlobalTreffer) in worte.allSatisfy { t.name.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil } }
+        return Array((alle.filter(imNamen) + alle.filter { !imNamen($0) }).prefix(grenze))
+    }
+
+    /// Notizzettel und Textfelder aller Leinwände, die alle Wörter enthalten (Groß-/Kleinschreibung und Akzente egal). In Swift
+    /// gefiltert: SQLites LIKE kennt „Ä“ = „ä“ nicht.
+    func notizSuche(_ text: String, grenze: Int = 20) -> [NotizTreffer] {
+        let woerter = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !woerter.isEmpty else { return [] }
+        let alle = db.lies("SELECT n.id,n.board_id,b.name,n.text,n.zettel FROM notiz n JOIN board b ON b.id=n.board_id ORDER BY n.board_id, n.id DESC") {
+            NotizTreffer(id: $0.ganz(0), boardID: $0.ganz(1), boardName: $0.text(2), text: $0.text(3), zettel: $0.ganz(4) == 1)
+        }
+        return Array(alle.lazy.filter { t in woerter.allSatisfy { t.text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil } }
+            .prefix(grenze))
     }
 
     // MARK: Ordner (Container)
@@ -777,6 +802,15 @@ actor Ablage {
         }
     }
 
+    /// Nach dem Ziehen: Lage und Mappen-Zugehörigkeit vieler Objekte in EINER Transaktion (einzeln wäre jedes eine eigene).
+    func setzeLagen(karten: [Eintrag], notizen: [Notiz], ordner: [Ordner]) {
+        db.inTransaktion {
+            for e in karten { setzePosition(e.id, x: e.x, y: e.y); setzeKarteOrdner(e.id, ordnerID: e.ordnerID) }
+            for n in notizen { setzeNotizRahmen(n.id, x: n.x, y: n.y, breite: n.breite, hoehe: n.hoehe); setzeNotizOrdner(n.id, ordnerID: n.ordnerID) }
+            for o in ordner { setzeOrdnerRahmen(o.id, x: o.x, y: o.y, breite: o.breite, hoehe: o.hoehe) }
+        }
+    }
+
     func setzeOrdnerRahmen(_ id: Int, x: Double, y: Double, breite: Double, hoehe: Double) {
         db.schreibe("UPDATE ordner SET x=?,y=?,breite=?,hoehe=? WHERE id=?",
                     [.komma(x), .komma(y), .komma(breite), .komma(hoehe), .ganz(id)])
@@ -975,7 +1009,7 @@ actor Ablage {
         return ok ? neu : quelle
     }
 
-    /// Löscht eine Leinwand samt Ordnern/Referenzen. Gibt die Vorschau-Dateinamen
+    /// Löscht eine Leinwand samt Ordnern/Referenzen. Gibt die nicht mehr gebrauchten Vorschau-Dateinamen
     /// zurück, damit der Aufrufer die Thumbnails aufräumen kann (leer, wenn nichts gelöscht wurde: Transaktion gescheitert und
     /// zurückgerollt). Originaldateien werden nie angefasst.
     func loescheBoard(_ id: Int) -> [String] {
@@ -989,7 +1023,7 @@ actor Ablage {
             db.schreibe("DELETE FROM eintrag WHERE board_id=?", [.ganz(id)])
             db.schreibe("DELETE FROM board WHERE id=?", [.ganz(id)])
         }
-        return ok ? vorschauen : []
+        return ok ? ungenutzteVorschauen(vorschauen) : []
     }
 
     /// Alle Inhalte eines Boards in EINEM Akteur-Aufruf (statt sechs) – spart die

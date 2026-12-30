@@ -318,9 +318,10 @@ private struct AnsichtGruppe: View {
         if !app.kanbanAktiv { leinwandMenue }
         Button("Hilfe / kurze Anleitung") { app.zeigeHilfe = true }
         Button("Tastaturbefehle …") { app.zeigeKuerzel = true }
-        Button("Datenbank-Ordner wechseln …") {
+        Button("Bibliothek wechseln …") {
             if let u = Dateiauswahl.ordner() { Task { await app.waehleOrt(u) } }
         }
+        SettingsLink { Text("Einstellungen …") }
     }
 
     @ViewBuilder private var leinwandMenue: some View {

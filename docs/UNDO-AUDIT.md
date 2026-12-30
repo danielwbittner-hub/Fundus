@@ -48,7 +48,11 @@ Stand: Redesign 1.3. Tests: `Fundus/Debug/SelbsttestsUndo.swift` (`gruppeUndoUI`
 | **Leinwand löschen** | nein | **neu: Rückfrage** („Leinwand löschen?“, Originaldateien bleiben); Kontextmenü „Leinwand löschen …“ |
 | Leinwand anlegen, duplizieren, umbenennen | nein | nicht im Schnappschuss (er gilt je Leinwand); die neue/duplizierte Leinwand lässt sich löschen (mit Rückfrage), Umbenennen ist umkehrbar |
 | Zoom, Schwenk, Bereichs-Navigation | nein | Ansicht, kein Inhalt |
-| Neu verknüpfen, „Alle reparieren“, automatische Heilung | nein | ändern Pfad und Volltext; der Nutzer wählt die Datei bewusst. Ein Widerrufen anderer Schritte lässt sie stehen |
+| „Alle reparieren“ | ja, ein Schritt | stellt Pfad, Zustand und Lesezeichen wieder her; verknüpft nur eindeutige Funde (gleiche Größe, sonst gleicher Elternordner) |
+| Neu verknüpfen (einzeln), automatische Heilung | nein | ändern Pfad und Volltext; der Nutzer wählt die Datei bewusst. Ein Widerrufen anderer Schritte lässt sie stehen |
+| Wiedervorlage oder Tags für mehrere Karten | ja, ein Schritt | getestet |
+| Kanban: Karte auf anderes Board | ja, ein Schritt (Kanban-⌘Z) | getestet; Wiederholen ebenso |
+| Sicherung zurückspielen | nein | mit Rückfrage; der bisherige Stand bleibt als `Fundus.db.vor-wiederherstellung-…` neben der Bibliothek |
 | Vorschau, Lesezeichen, Zustand, Weblink-Metadaten | nein | automatisch, kein Nutzerschritt |
 | „Alle Bedeutungsdaten löschen“, „Alle Vorschläge löschen“, Spotlight-Index entfernen | nein | abgeleitet und wiederberechenbar; „Alle Vorschläge löschen“ entfernt auch die **verworfenen** Vorschläge (Hilfetext sagt es), ohne Rückfrage |
 
@@ -65,5 +69,4 @@ lassen sich in der Testbench nicht prüfen und wurden nicht von Hand ausprobiert
 - Der Merker für `erstellt`/`datei_geaendert` gelöschter Karten liegt nur im Speicher: nach einem Neustart, bei mehr als 2.000 gelöschten
   Karten oder bei einer anderen Leinwand fehlt er; die Karte kommt dann mit „unbekannt“ als Datum zurück.
 - Eine gelöschte Weblink-Karte verliert ihr Vorschaubild (die Datei wird beim Löschen entfernt); zurückgeholt braucht sie „Vorschau neu laden“ (Netz).
-- Beim Löschen einer ⌥-Kopie entfernt `entferne` die Vorschaudatei, die sie sich mit dem Original teilt (Vorschau lässt sich neu erzeugen).
 - Ein Widerrufen in den ersten Millisekunden nach einem Anlegen kann dem asynchronen Eintrag zuvorkommen.

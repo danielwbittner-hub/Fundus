@@ -23,8 +23,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.5"
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "1.5.1"
+    CURRENT_PROJECT_VERSION: "9"
     CODE_SIGN_STYLE: Automatic
     # „Daniel Bittner (Personal Team)" – dieselbe kostenlose Apple-ID wie bei
     # Tafel/KanbanMac. Andere Apple-ID: hier eintragen und xcodegen laufen lassen.
@@ -48,8 +48,8 @@ targets:
         CFBundleName: FUNDUS
         CFBundleDisplayName: FUNDUS
         # Version (sonst setzt XcodeGen die generierte Info.plist auf 1.0).
-        CFBundleShortVersionString: "1.5"
-        CFBundleVersion: "8"
+        CFBundleShortVersionString: "1.5.1"
+        CFBundleVersion: "9"
         # Deutsch als Haupt-/Entwicklungssprache → Systemmenüs auf Deutsch.
         CFBundleDevelopmentRegion: de
         CFBundleLocalizations: [de, en]

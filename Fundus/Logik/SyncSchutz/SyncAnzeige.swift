@@ -57,7 +57,7 @@ enum SyncAnzeige {
 
     /// Der Satz zur Cloud-Ablage in Begrüßung und Ordnerwahl (eine Quelle für beide): möglich, aber nicht für zwei Macs gleichzeitig.
     static let cloudHinweis = "Ein Cloud-Ordner (Nextcloud, iCloud …) ist möglich, aber nicht für zwei Macs gleichzeitig: "
-        + "Öffne die Bibliothek immer nur auf einem Mac, und alle Macs brauchen FUNDUS 1.3. "
+        + "Öffne die Bibliothek immer nur auf einem Mac, und auf allen Macs sollte dieselbe FUNDUS-Version laufen. "
         + "Vor Verlust schützt eine Sicherung auf ein Laufwerk (Einstellungen) besser."
 
     /// Einstellungen: Zustand des Ortes der Sammlung in einem Satz samt Empfehlung. nil = lokaler Ordner, nichts zu sagen.

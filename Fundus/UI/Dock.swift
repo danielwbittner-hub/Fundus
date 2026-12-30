@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Werkzeug-Dock unten mittig: Textfeld · Notizzettel · Link · Mappe · Bereich │ Verbinden │ Widerrufen · Wiederholen.
+/// Werkzeug-Dock unten mittig: Dateien · Textfeld · Notizzettel · Link · Mappe · Bereich │ Verbinden │ Widerrufen · Wiederholen.
 /// Reihenfolge und Befehle stehen in `Chrome.dockBefehle`; Tooltip (Name + Kürzel) und Symbol kommen aus `Werkzeugbefehl`, das
 /// Kürzel aus `Tastenkuerzel` (frei belegbar) – die Kürzel selbst gehören den Menübefehlen (`FundusApp`), nie diesen Knöpfen.
 struct WerkzeugDock: View {
@@ -43,6 +43,7 @@ struct WerkzeugDock: View {
 
     private func ausfuehren(_ b: Werkzeugbefehl) {
         switch b {
+        case .dateien: app.waehleDateien()
         case .textfeld: app.neueNotiz()
         case .zettel: app.neuerZettel()
         case .link: app.starteLinkEingabe()

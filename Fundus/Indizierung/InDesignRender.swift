@@ -25,23 +25,7 @@ enum InDesignRender {
             try? FileManager.default.removeItem(at: jsxURL)
         }
 
-        // neverInteract unterdrückt modale Dialoge (fehlende Schriften/Verknüpfungen),
-        // die sonst osascript dauerhaft blockieren; im finally sicher zurücksetzen.
-        let jsx = """
-        var _stufe = app.scriptPreferences.userInteractionLevel;
-        app.scriptPreferences.userInteractionLevel = UserInteractionLevels.neverInteract;
-        try {
-          var doc = app.open(File(\(jsLiteral(indd.path))), false);
-          app.jpegExportPreferences.jpegExportRange = ExportRangeOrAllPages.exportRange;
-          app.jpegExportPreferences.pageString = doc.pages.item(0).name;
-          app.jpegExportPreferences.exportResolution = 110;
-          app.jpegExportPreferences.jpegQuality = JPEGOptionsQuality.high;
-          doc.exportFile(ExportFormat.jpg, File(\(jsLiteral(jpg.path))), false);
-          doc.close(SaveOptions.no);
-        } finally {
-          app.scriptPreferences.userInteractionLevel = _stufe;
-        }
-        """
+        let jsx = skript(indd: indd.path, jpg: jpg.path)
         guard (try? jsx.write(to: jsxURL, atomically: true, encoding: .utf8)) != nil else { return false }
 
         let befehl = "tell application \"\(name)\" to do script (POSIX file \"\(jsxURL.path)\") language javascript"
@@ -61,6 +45,34 @@ enum InDesignRender {
         try? FileManager.default.createDirectory(at: zielPNG.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
         return (try? png.write(to: zielPNG)) != nil
+    }
+
+    /// Das ExtendScript. War das Dokument schon offen, bleibt es offen: `open` liefert dann das offene Dokument (die Anzahl wächst
+    /// nicht), und ein Schließen ohne Sichern verwürfe die Arbeit des Nutzers. Die geänderten Export-Einstellungen kommen zurück.
+    static func skript(indd: String, jpg: String) -> String {
+        // neverInteract unterdrückt modale Dialoge (fehlende Schriften/Verknüpfungen),
+        // die sonst osascript dauerhaft blockieren; im finally sicher zurücksetzen.
+        """
+        var _stufe = app.scriptPreferences.userInteractionLevel;
+        app.scriptPreferences.userInteractionLevel = UserInteractionLevels.neverInteract;
+        var _felder = ["jpegExportRange", "pageString", "exportResolution", "jpegQuality"], _alt = [];
+        for (var i = 0; i < _felder.length; i++) { try { _alt[i] = app.jpegExportPreferences[_felder[i]]; } catch (e) {} }
+        var doc = null, _selbstGeoeffnet = false;
+        try {
+          var _offen = app.documents.length;
+          doc = app.open(File(\(jsLiteral(indd))), false);
+          _selbstGeoeffnet = app.documents.length > _offen;
+          app.jpegExportPreferences.jpegExportRange = ExportRangeOrAllPages.exportRange;
+          app.jpegExportPreferences.pageString = doc.pages.item(0).name;
+          app.jpegExportPreferences.exportResolution = 110;
+          app.jpegExportPreferences.jpegQuality = JPEGOptionsQuality.high;
+          doc.exportFile(ExportFormat.jpg, File(\(jsLiteral(jpg))), false);
+        } finally {
+          if (_selbstGeoeffnet) { doc.close(SaveOptions.no); }
+          for (var k = 0; k < _felder.length; k++) { try { app.jpegExportPreferences[_felder[k]] = _alt[k]; } catch (e) {} }
+          app.scriptPreferences.userInteractionLevel = _stufe;
+        }
+        """
     }
 
     /// Pfad als JavaScript-String-Literal (mit Anführungszeichen).

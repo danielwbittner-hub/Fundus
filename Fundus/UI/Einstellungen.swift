@@ -25,7 +25,7 @@ struct OnboardingView: View {
                 Kapsel().fill(Design.marke).frame(width: 40, height: 3)
                     .padding(.top, Design.abstand.l).accessibilityHidden(true)
 
-                Text("Zieh Dokumente auf die Pinnwand – sie bleiben an ihrem Ort, FUNDUS merkt "
+                Text("Zieh Dokumente auf die Leinwand – sie bleiben an ihrem Ort, FUNDUS merkt "
                      + "sich nur den Pfad und macht den Inhalt durchsuchbar.")
                     .font(Design.schrift.text).foregroundStyle(Design.text.sekundaer)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -92,7 +92,7 @@ struct EinstellungenView: View {
                 }
                 .padding(Design.abstand.xl)
             }
-            .onChange(of: app.einstellungenZiel) { _, ziel in springe(zu: ziel, proxy) }   // Fenster schon offen („Neu in FUNDUS 1.5“, Sprung zu einer Gruppe)
+            .onChange(of: app.einstellungenZiel) { _, ziel in springe(zu: ziel, proxy) }   // Fenster schon offen („Neu in FUNDUS 1.5.1“, Sprung zu einer Gruppe)
             .task { try? await Task.sleep(nanoseconds: 300_000_000); springe(zu: app.einstellungenZiel, proxy) }   // Fenster frisch geöffnet: erst nach dem Layout
         }
         .id(app.gestaltung)
@@ -196,7 +196,7 @@ struct EinstellungenView: View {
 
     private var sicherung: some View {
         EinstellungsAbschnitt(titel: "Sync & Sicherung", symbol: "externaldrive",
-                              fuss: "Regulär alle 2 Tage (nur die Datenbank), zusätzlich einmal pro Woche ein "
+                              fuss: "Regulär alle 2 Tage (Datenbank und neu eingefügte Bilder), zusätzlich einmal pro Woche ein "
                                   + "große Sicherung mit Vorschauen – jeweils als eigene, datierte Kopie. "
                                   + "Es bleiben die letzten 10 regulären und 8 großen Sicherungen, ältere werden automatisch gelöscht. "
                                   + "Geprüft wird beim Start und beim Aktivieren.") {
@@ -217,6 +217,11 @@ struct EinstellungenView: View {
                     .buttonStyle(.fundus()).disabled(app.backupOrt == nil)
                 Button("Große Sicherung jetzt") { app.sichereJetzt(gross: true) }
                     .buttonStyle(.fundus()).disabled(app.backupOrt == nil)
+            }
+            EinstellungsTrenner()
+            EinstellungsZeile(titel: "Sicherung zurückspielen", detail: "Setzt die geöffnete Bibliothek auf einen gesicherten Stand. Der jetzige bleibt als Kopie erhalten.") {
+                Button("Sicherung wählen …") { app.waehleSicherungZumZurueckspielen() }
+                    .buttonStyle(.fundus(.sekundaer, groesse: .klein)).disabled(!app.bereit)
             }
             if let s = app.backupStatus {
                 EinstellungsTrenner()

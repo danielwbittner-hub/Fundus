@@ -249,7 +249,7 @@ private struct KanbanSpaltenAnsicht: View {
             .strokeBorder(ziel != nil || dateiZiel ? Design.akzent : Design.kontur, lineWidth: dateiZiel ? 2 : 1))
         .meldeRahmen("s" + spalte.id)
         .contentShape(Rectangle())
-        .onDrop(of: [.fileURL], isTargeted: kanban.schwebt(ueber: .spalte(spalte.id))) { app.kanbanNimm($0, an: .spalte(spalte.id)) }
+        .onDrop(of: [.fileURL, .url], isTargeted: kanban.schwebt(ueber: .spalte(spalte.id))) { app.kanbanNimm($0, an: .spalte(spalte.id)) }
         .alert("Spalte löschen?", isPresented: $loeschFrage) {
             Button("Löschen", role: .destructive) { loesche() }
             Button("Abbrechen", role: .cancel) {}
@@ -280,7 +280,7 @@ private struct KanbanSpaltenAnsicht: View {
             .opacity(zug?.karte == k.id ? 0.35 : 1)
             .meldeRahmen(k.id)
             .contentShape(Rectangle())
-            .onDrop(of: [.fileURL], isTargeted: kanban.schwebt(ueber: .karte(k.id))) { app.kanbanNimm($0, an: .karte(k.id)) }
+            .onDrop(of: [.fileURL, .url], isTargeted: kanban.schwebt(ueber: .karte(k.id))) { app.kanbanNimm($0, an: .karte(k.id)) }
             .onTapGesture { kanban.offeneKarte = k.id }
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(KanbanAnsicht.raum))
                 .onChanged { ziehe(k.id, $0) }

@@ -35,6 +35,9 @@ final class VorschauCache {
         return erzeugt
     }
 
+    /// Beim Wechsel der Bibliothek: Derselbe Dateiname meint dann ein anderes Bild.
+    func leere() { bilder.removeAllObjects() }
+
     /// Nach dem Neu-Erzeugen einer Vorschau den alten Cache-Eintrag verwerfen.
     func verwerfe(name: String) {
         bilder.removeObject(forKey: name as NSString)

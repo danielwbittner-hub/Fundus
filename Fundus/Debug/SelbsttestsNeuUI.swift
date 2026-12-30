@@ -3,16 +3,16 @@ import AppKit
 import SwiftUI
 import Foundation
 
-/// Selbsttests von Paket U9: „Neu in FUNDUS 1.5“ (einmalig, ohne Wirkung in der Werkbank), Hilfe und Kürzel-Übersicht (Kollisionen, Größe in
+/// Selbsttests von Paket U9: „Neu in FUNDUS 1.5.1“ (einmalig, ohne Wirkung in der Werkbank), Hilfe und Kürzel-Übersicht (Kollisionen, Größe in
 /// beiden Erscheinungen) und die Version. Angemeldet in `gruppenIntegration()`. Kein Test schreibt den Merker in die echten Einstellungen.
 extension Selbsttests {
     static func gruppeNeuUI() {
-        registriere("Neu in 1.5: fällig genau einmal (Merker je Version), neue Installation bekommt sie nie, die Werkbank zeigt sie nie ungefragt") {
+        registriere("Neu in 1.5.1: fällig genau einmal (Merker je Version), neue Installation bekommt sie nie, die Werkbank zeigt sie nie ungefragt") {
             var f: [String] = []
             for (gesehen, soll) in [(nil, true), ("1.3", true), ("", true), (NeuInVersion.seite, false)] as [(String?, Bool)] {
                 if NeuInVersion.faellig(gesehen: gesehen) != soll { f.append("faellig(\(gesehen ?? "nil")) ≠ \(soll)") }
             }
-            if NeuInVersion.seite != "1.5" { f.append("Seite „\(NeuInVersion.seite)“ passt nicht zur Version 1.5") }
+            if NeuInVersion.seite != "1.5.1" { f.append("Seite „\(NeuInVersion.seite)“ passt nicht zur Version 1.5.1") }
             let ergebnis: String? = await basisTestordner("neu") { @MainActor ordner in
                 let suite = ordner.appendingPathComponent("einstellungen").path
                 guard let ein = UserDefaults(suiteName: suite) else { return "Einstellungen nicht angelegt" }
@@ -55,7 +55,7 @@ extension Selbsttests {
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
 
-        registriere("Neu in 1.5: Punkte vollständig – Titel eindeutig, Symbole vorhanden, Opt-ins mit Sprung in die Einstellungen und dem Hinweis „nur auf diesem Mac“") {
+        registriere("Neu in 1.5.1: Punkte vollständig – Titel eindeutig, Symbole vorhanden, Opt-ins mit Sprung in die Einstellungen und dem Hinweis „nur auf diesem Mac“") {
             var f: [String] = []
             let alle = NeuInVersion.neu + NeuInVersion.optIn
             if Set(alle.map(\.titel)).count != alle.count { f.append("Titel doppelt") }
@@ -163,13 +163,13 @@ extension Selbsttests {
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }
 
-        registriere("Version: App meldet 1.5 (Build 8), wie in project.yml") {
+        registriere("Version: App meldet 1.5.1 (Build 9), wie in project.yml") {
             let info = Bundle.main.infoDictionary ?? [:]
             let kurz = info["CFBundleShortVersionString"] as? String, build = info["CFBundleVersion"] as? String
             var f: [String] = []
-            if kurz != "1.5" { f.append("CFBundleShortVersionString „\(kurz ?? "nil")“ statt 1.5") }
-            if build != "8" { f.append("CFBundleVersion „\(build ?? "nil")“ statt 8") }
-            // die Seite „Neu in …“ gehört zur laufenden Version (1.5.x behält 1.5)
+            if kurz != "1.5.1" { f.append("CFBundleShortVersionString „\(kurz ?? "nil")“ statt 1.5.1") }
+            if build != "9" { f.append("CFBundleVersion „\(build ?? "nil")“ statt 9") }
+            // die Seite „Neu in …“ gehört zur laufenden Version (eine Zwischenversion ohne Neuerungen behält die alte Seite)
             if kurz?.hasPrefix(NeuInVersion.seite) != true { f.append("Seite „Neu in …“ gehört zu \(NeuInVersion.seite), die App ist \(kurz ?? "nil")") }
             return f.isEmpty ? nil : f.joined(separator: "; ")
         }

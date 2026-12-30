@@ -136,6 +136,7 @@ struct GlobalTreffer: Identifiable, Equatable {
 struct GesundheitsBericht {
     var fehlende: [Eintrag] = []        // Datei/Ordner-Referenzen auf fehlende Ziele
     var toteLinks: [Eintrag] = []       // nicht erreichbare Web-Links
+    var ungeprueft = 0                  // http-Adressen, die macOS nicht abfragen lässt
     var dubletten: [[Eintrag]] = []     // Gruppen, die denselben Pfad referenzieren
     var linksGeprueft = false           // Web-Prüfung abgeschlossen?
     var ohneLesezeichen = 0             // Datei-Karten ohne Bookmark (noch absicherbar)
@@ -261,6 +262,41 @@ struct LinienGeometrie {
     var c2: CGPoint
     var p3: CGPoint
     var mitte: CGPoint
+}
+
+/// Treffer der Schnellsuche in einem Notizzettel oder Textfeld.
+struct NotizTreffer: Identifiable, Equatable {
+    var id: Int
+    var boardID: Int
+    var boardName: String
+    var text: String
+    var zettel: Bool
+
+    private static func ohneMarken(_ zeile: Substring) -> String {
+        String(zeile).replacingOccurrences(of: #"^\s*(-\s*\[[ xX]?\]|[-•#]+)\s*|\*"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+    /// Erste Zeile ohne Format-Zeichen – der Name in der Trefferliste.
+    var titel: String {
+        let t = text.split(whereSeparator: \.isNewline).lazy.map(Self.ohneMarken).first { !$0.isEmpty }
+        return t ?? (zettel ? "Notizzettel" : "Textfeld")
+    }
+    /// Die Zeile mit dem ersten Suchwort, wenn es nicht schon die erste ist.
+    func fundzeile(_ suche: String) -> String {
+        guard let wort = suche.split(whereSeparator: \.isWhitespace).first else { return "" }
+        let zeile = text.split(whereSeparator: \.isNewline).lazy.map(Self.ohneMarken)
+            .first { $0.range(of: wort, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        return zeile.flatMap { $0 == titel ? nil : $0 } ?? ""
+    }
+}
+
+/// Worauf eine Dateikarte zeigt – der Widerrufen-Schritt von „Alle reparieren“.
+struct Verknuepfung: Equatable {
+    let id: Int
+    let pfad: String
+    let zustand: String
+    let lesezeichen: String?
+    init(_ e: Eintrag) { id = e.id; pfad = e.pfad; zustand = e.zustand; lesezeichen = e.lesezeichen }
 }
 
 /// Vollständiger Zustand eines Boards – für Undo/Redo.

@@ -85,10 +85,15 @@ struct SyncBanner: View {
             if weitere > 0 {
                 Chip("+\(weitere)", groesse: .klein).help("\(weitere) weitere Hinweise – unter „Details“")
             }
-            Button("Details") { app.zeigeSyncDetails = true }
-                .buttonStyle(.fundus(.sekundaer, groesse: .klein))
-                .help("Alle Hinweise im Volltext")
-            IconKnopf(symbol: "folder", titel: "Im Finder zeigen", groesse: .klein) { app.zeigeImFinder(meldung) }
+            if meldung.id == "sicherung" {
+                SettingsLink { Text("Einstellungen") }
+                    .buttonStyle(.fundus(.sekundaer, groesse: .klein))
+            } else if meldung.id != "schreibfehler" {
+                Button("Details") { app.zeigeSyncDetails = true }
+                    .buttonStyle(.fundus(.sekundaer, groesse: .klein))
+                    .help("Alle Hinweise im Volltext")
+                IconKnopf(symbol: "folder", titel: "Im Finder zeigen", groesse: .klein) { app.zeigeImFinder(meldung) }
+            }
             IconKnopf(symbol: "xmark", titel: "Hinweis ausblenden", groesse: .klein) { app.verbergeSyncMeldung(meldung) }
         }
         .padding(.horizontal, Design.abstand.m)

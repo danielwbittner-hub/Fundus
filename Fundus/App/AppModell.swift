@@ -59,8 +59,10 @@ final class AppModell: ObservableObject {
     var paletteTreffer: [GlobalTreffer] { get { paletteSuche.treffer } set { paletteSuche.treffer = newValue } }
     /// Abschnitt „Ähnliche Bedeutung“ unter den Treffern (leer, solange die Bedeutungssuche aus ist oder nichts findet).
     var paletteBedeutung: [GlobalTreffer] { get { paletteSuche.bedeutung } set { paletteSuche.bedeutung = newValue } }
+    var paletteNotizen: [NotizTreffer] { get { paletteSuche.notizen } set { paletteSuche.notizen = newValue } }
     private var palToken = 0
     private var nachLadenZentriere: Int? = nil   // Karte, die nach Board-Wechsel zentriert wird
+    private var nachLadenNotiz: Int? = nil       // ebenso ein Notizzettel
     private var nachLadenBereich: Int? = nil     // ebenso ein Bereich (Link)
     @Published var auswahl: Auswahl? = nil
     @Published var markierung: Set<Auswahl> = []      // Mehrfachauswahl (Rahmen-Markierung)
@@ -76,7 +78,7 @@ final class AppModell: ObservableObject {
     @Published var zeigeKuerzel = false               // Tastaturbefehl-Übersicht
     @Published var zeigeHilfe = false                 // Hilfe/Anleitung (Menü „Hilfe")
     @Published var zeigeHaftung = false               // Haftungsausschluss beim ersten Start
-    @Published var zeigeNeu = false                   // „Neu in FUNDUS 1.5“ (einmalig nach dem Update, danach im Hilfe-Menü)
+    @Published var zeigeNeu = false                   // „Neu in FUNDUS 1.5.1“ (einmalig nach dem Update, danach im Hilfe-Menü)
     @Published var einstellungenZiel: String?         // Gruppe, zu der das Einstellungsfenster beim Öffnen scrollt (`EinstellungenView` leert es)
     @Published var zeigeReparatur = false             // Panel für defekte Verknüpfungen
     @Published var zeigeGesundheit = false            // Gesundheits-Check (Dubletten, tote Links, fehlende Dateien)
@@ -99,6 +101,7 @@ final class AppModell: ObservableObject {
     private enum Schritt: Equatable {
         case leinwand(Schnappschuss)
         case kartenzug(board: String, karte: String, von: KanbanZiel, nach: KanbanZiel)
+        case verknuepft(vorher: [Verknuepfung], nachher: [Verknuepfung])   // „Alle reparieren“: ein Schritt für alle Karten
     }
     private var undoStack: [Schritt] = []
     private var redoStack: [Schritt] = []
@@ -147,9 +150,16 @@ final class AppModell: ObservableObject {
     @Published var backupOrt: URL?
     @Published var backupAktiv: Bool
     @Published var backupStatus: String?
+    /// Was an der Sicherung schiefging, je Art (true = Wochen-Sicherung) – steht als Banner im Hauptfenster.
+    @Published var backupProbleme: [Bool: String] = [:]
+    @Published var schreibfehler = false              // eine Änderung kam nicht in die Bibliothek (Banner)
 
     /// Zoom und Schwenk liegen in `kamera` (eigenes Objekt, siehe `Kamera.swift`): Eine Kamerabewegung meldet `app` nicht als geändert.
     let kamera = Kamera()
+    let zug = Zug()
+    /// Objekte, die gerade mitgezogen werden (leer, wenn nicht gezogen wird). Ändert sich nur am Anfang und Ende eines Zugs.
+    @Published private(set) var zugBeteiligt: Set<Auswahl> = []
+    private var zugAuswahl: Set<Auswahl> = []
     var zoom: Double { get { kamera.zoom } set { kamera.zoom = newValue } }
     var schwenk: CGSize { get { kamera.schwenk } set { kamera.schwenk = newValue } }
     @Published var zeigeMiniKarte: Bool = UserDefaults.standard.object(forKey: "zeigeMiniKarte") as? Bool ?? true {
@@ -346,6 +356,13 @@ final class AppModell: ObservableObject {
         // Wer FUNDUS neu installiert, kennt keinen Stand davor: „Neu in …“ gäbe es für ihn nicht.
         if !d.bool(forKey: "haftungBestaetigt") { zeigeHaftung = true; NeuInVersion.merke() }
         AppModell.shared = self
+        NotificationCenter.default.addObserver(forName: Datenbank.schreibfehler, object: nil, queue: .main) { [weak self] m in
+            let pfad = m.object as? String
+            MainActor.assumeIsolated {   // nur die offene Bibliothek: Zweitverbindungen und Proben melden sich nicht hier
+                guard let self, let ort = self.dbOrt, pfad == ort.appendingPathComponent("Fundus.db").path else { return }
+                self.schreibfehler = true
+            }
+        }
     }
 
     /// „Verstanden" im Haftungsausschluss – Hinweis künftig nicht mehr zeigen.
@@ -441,8 +458,9 @@ final class AppModell: ObservableObject {
     /// in der Sperr-Frage (dann ist nichts geändert: bisherige Sammlung, ihre Sperre, `dbOrt` und Einstellungen bleiben); ein Öffnungsfehler
     /// setzt wie bisher `fehler` und liefert `true`.
     @discardableResult
-    private func oeffne(ort: URL) async -> Bool {
+    func oeffne(ort: URL) async -> Bool {
         if praesentation != nil { beendePraesentation() }   // die Folien gehören zur bisherigen Bibliothek
+        brichZugAb()
         // 1. Prüfen und entscheiden, solange die bisherige Sammlung noch offen ist (Dateizugriff abseits des Main-Threads).
         let waechter = SperrdateiWaechter(ordner: ort), wahl = journalWahl
         let entscheidung = await Task.detached { SyncSchutz.pruefeVorOeffnen(ordner: ort, waechter: waechter, wahl: wahl) }.value
@@ -471,6 +489,8 @@ final class AppModell: ObservableObject {
             let neu = try Ablage(dbURL: db, journal: plan.journal)
             ablage = neu
             neuereVersion = [:]; sam.zuruecksetzen()   // nichts von der bisherigen Bibliothek stehen lassen
+            VorschauCache.shared.leere()                // der Cache kennt nur Dateinamen (`<Nummer>.png`)
+            backupProbleme = [:]; schreibfehler = false
             await starteBedeutungssuche(fuer: neu)
             await starteTagVorschlaege(fuer: neu)
             if let vo = vorschauOrdner {
@@ -525,6 +545,10 @@ final class AppModell: ObservableObject {
             // Nach dem Layout zentrieren (Leinwandgröße steht evtl. erst dann).
             DispatchQueue.main.async { [weak self] in self?.zentriere(ziel) }
         }
+        if let notiz = nachLadenNotiz {
+            nachLadenNotiz = nil
+            DispatchQueue.main.async { [weak self] in self?.zentriereNotiz(notiz) }
+        }
         if let bereich = nachLadenBereich {
             nachLadenBereich = nil
             DispatchQueue.main.async { [weak self] in self?.springeZuRahmen(bereich) }
@@ -573,7 +597,7 @@ final class AppModell: ObservableObject {
     func setzeBackupAktiv(_ an: Bool) {
         backupAktiv = an
         UserDefaults.standard.set(an, forKey: "backupAktiv")
-        if an { pruefeSicherung() }
+        if an { pruefeSicherung() } else { backupProbleme = [:] }
     }
 
     var backupLetzteRegulaer: Date? { UserDefaults.standard.object(forKey: "backupLetzte2Tage") as? Date }
@@ -584,6 +608,9 @@ final class AppModell: ObservableObject {
         guard backupAktiv, bereit, let ziel = backupOrt else { return }
         guard Sicherung.erreichbar(ziel) else {
             backupStatus = "Backup-Ziel nicht erreichbar (Laufwerk gemountet?)."
+            // Nur melden, wenn auch eine fällig ist: Ein gerade nicht angestecktes Laufwerk allein ist kein Problem.
+            let faellig = backupLetzteRegulaer.map { Date().timeIntervalSince($0) >= 2 * 86400 } ?? true
+            backupProbleme[false] = faellig ? backupStatus : nil
             return
         }
         let jetzt = Date()
@@ -613,13 +640,45 @@ final class AppModell: ObservableObject {
                 UserDefaults.standard.set(Date(), forKey: gross ? "backupLetzteWoche" : "backupLetzte2Tage")
             }
             backupStatus = ergebnis.meldung
+            backupProbleme[gross] = ergebnis.ok && !ergebnis.warnung ? nil : ergebnis.meldung
             backupAngemeldet.remove(gross)
+        }
+    }
+
+    /// Schließt die Bibliothek, spielt die Sicherung `url` ein und öffnet wieder. Hier, weil nur hier der Zustand des Öffnens liegt.
+    func spieleSicherungZurueck(_ url: URL) async -> (ok: Bool, text: String) {
+        guard !oeffnetGerade, bereit, let ort = dbOrt else { return (false, "Es ist gerade keine Bibliothek geöffnet.") }
+        guard let q = Wiederherstellung.quelle(url) else { return (false, "Das ist keine FUNDUS-Sicherung.") }
+        oeffnetGerade = true
+        startet = true   // keine Begrüßung zeigen, solange die Bibliothek zu ist
+        defer { oeffnetGerade = false; startet = false }
+        if praesentation != nil { beendePraesentation() }
+        SpotlightDienst.gemeinsam.sammlungGeschlossen()
+        verlasseKanban()
+        await stoppePflegen()
+        await backupKette?.value          // eine laufende Sicherung liest noch die alte Datei
+        await sichereBeimBeenden()        // Leinwand sichern, Datenbank schließen
+        bereit = false
+        geladenesBoard = 0                // nichts aus dem Speicher darf in die zurückgespielte Datei
+        await kanban.schliesse()
+        ablage = nil
+        let ergebnis = await Task.detached { Result { try Wiederherstellung.spieleZurueck(q, in: ort) } }.value
+        await oeffne(ort: ort)
+        switch ergebnis {
+        case .success(let r):
+            var text = "Die Bibliothek steht wieder auf dem Stand der Sicherung."
+            if let s = r.sicherheit { text += " Der Stand davor liegt als „\(s.lastPathComponent)“ im Bibliotheksordner." }
+            if r.fehlend > 0 { text += " \(r.fehlend) Datei(en) ließen sich nicht zurückkopieren." }
+            return (bereit, text)
+        case .failure(let e):
+            return (false, e.localizedDescription + " Die Bibliothek ist unverändert.")
         }
     }
 
     // MARK: Leinwände (Boards / Reiter)
 
     func wechsleBoard(_ id: Int) {
+        brichZugAb()
         verlasseKanban()   // vor der Abfrage: Der Reiter der zuletzt gezeigten Leinwand führt sonst nicht zurück
         guard id != aktivBoard else { return }
         aktivBoard = id
@@ -686,9 +745,12 @@ final class AppModell: ObservableObject {
 
     // MARK: Import (Referenz anlegen, nichts kopieren)
 
-    func importiere(_ urls: [URL], an punkte: [CGPoint]) {
+    func importiere(_ urls: [URL], an punkte: [CGPoint]) { importiere(urls, an: punkte, markieren: false) }
+
+    func importiere(_ urls: [URL], an punkte: [CGPoint], markieren: Bool) {
         guard let ablage else { return }
         merke()
+        if markieren { markierung = []; auswahl = nil }
         let ocr = ocrAktiv
         let board = aktivBoard
         for (i, url) in urls.enumerated() {
@@ -707,6 +769,7 @@ final class AppModell: ObservableObject {
                     await ablage.setzeKarteOrdner(e.id, ordnerID: oid)
                 }
                 eintraege.append(e)
+                if markieren { markierung.insert(.karte(e.id)); auswahl = markierung.count == 1 ? markierung.first : nil }
                 anreichern(e, ocr: ocr)
                 erzeugeLesezeichen(e)
             }
@@ -912,26 +975,95 @@ final class AppModell: ObservableObject {
         guard !defekte.isEmpty else { reparaturMeldung = "Keine defekten Dateien."; return }
         let gesuchte = Dictionary(grouping: defekte, by: { ($0.name as NSString).lastPathComponent })
         Task.detached(priority: .utility) {
-            let fm = FileManager.default
+            var funde: [String: [URL]] = [:]
+            let laeufer = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles])
+            while let u = laeufer?.nextObject() as? URL {
+                if gesuchte[u.lastPathComponent] != nil { funde[u.lastPathComponent, default: []].append(u) }
+            }
             var treffer: [Int: URL] = [:]
-            if let laeufer = fm.enumerator(at: root, includingPropertiesForKeys: nil,
-                                           options: [.skipsHiddenFiles]) {
-                for fall in laeufer {
-                    guard let u = fall as? URL else { continue }
-                    if let kandidaten = gesuchte[u.lastPathComponent] {
-                        for k in kandidaten where treffer[k.id] == nil { treffer[k.id] = u }
-                    }
+            var mehrdeutig = 0
+            for (name, karten) in gesuchte {
+                guard let kandidaten = funde[name] else { continue }
+                for k in karten {
+                    if let u = Self.eindeutigerFund(fuer: k, unter: kandidaten) { treffer[k.id] = u } else { mehrdeutig += 1 }
                 }
             }
-            await self.wendeReparaturAn(treffer, gesamt: defekte.count)
+            await self.wendeReparaturAn(treffer, mehrdeutig: mehrdeutig, gesamt: defekte.count)
         }
     }
 
-    private func wendeReparaturAn(_ treffer: [Int: URL], gesamt: Int) {
-        for (id, url) in treffer {
-            if let e = eintraege.first(where: { $0.id == id }) { neuVerknuepfe(e, mit: url) }
+    /// Von mehreren gleichnamigen Funden nur der, der sich eindeutig abhebt: gleiche Größe wie gespeichert, sonst gleicher
+    /// Name des Elternordners. nil = mehrdeutig – dann wird lieber gar nicht verknüpft als die falsche Datei.
+    nonisolated static func eindeutigerFund(fuer e: Eintrag, unter kandidaten: [URL]) -> URL? {
+        if kandidaten.count == 1 { return kandidaten[0] }
+        let gleichGross = kandidaten.filter { e.groesse > 0 && (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) == e.groesse }
+        let rest = gleichGross.isEmpty ? kandidaten : gleichGross
+        if rest.count == 1 { return rest[0] }
+        let eltern = URL(fileURLWithPath: e.pfad).deletingLastPathComponent().lastPathComponent
+        let gleicherOrdner = rest.filter { $0.deletingLastPathComponent().lastPathComponent == eltern }
+        return gleicherOrdner.count == 1 ? gleicherOrdner[0] : nil
+    }
+
+    private func wendeReparaturAn(_ treffer: [Int: URL], mehrdeutig: Int, gesamt: Int) {
+        let betroffen = eintraege.filter { treffer[$0.id] != nil }
+        let vorher = betroffen.map { Verknuepfung($0) }
+        for e in betroffen { if let url = treffer[e.id] { neuVerknuepfe(e, mit: url) } }
+        if !vorher.isEmpty, kannWiderrufen {
+            notizTextSchritt = nil
+            haengeAn(.verknuepft(vorher: vorher, nachher: eintraege.filter { treffer[$0.id] != nil }.map { Verknuepfung($0) }))
         }
-        reparaturMeldung = "\(treffer.count) von \(gesamt) wieder verknüpft."
+        var meldung = "\(betroffen.count) von \(gesamt) wieder verknüpft."
+        if mehrdeutig > 0 { meldung += " \(mehrdeutig) mehrfach gefunden – bitte einzeln wählen." }
+        reparaturMeldung = meldung
+    }
+
+    /// Setzt die Verknüpfungen von `alt` auf `neu` (Widerrufen/Wiederholen). false = keine Karte steht mehr auf `alt`.
+    private func setzeVerknuepfungen(_ neu: [Verknuepfung], statt alt: [Verknuepfung]) -> Bool {
+        let erwartet = Dictionary(alt.map { ($0.id, $0.pfad) }, uniquingKeysWith: { a, _ in a })
+        var geaendert: [Verknuepfung] = []
+        for v in neu {
+            guard let i = eintraege.firstIndex(where: { $0.id == v.id }), eintraege[i].pfad == erwartet[v.id] else { continue }
+            eintraege[i].pfad = v.pfad
+            eintraege[i].name = (v.pfad as NSString).lastPathComponent
+            eintraege[i].zustand = v.zustand
+            eintraege[i].lesezeichen = v.lesezeichen
+            if !FileManager.default.fileExists(atPath: v.pfad) { eintraege[i].vorschau = nil }   // das Bild zeigte die andere Datei
+            geaendert.append(v)
+        }
+        guard !geaendert.isEmpty, let ablage else { return false }
+        let ohneBild = Set(eintraege.filter { $0.vorschau == nil }.map(\.id))
+        Task {
+            await ablage.setzeVerknuepfungen(geaendert, ohneBild: ohneBild)
+            for v in geaendert {
+                if v.zustand == "ok", v.lesezeichen == nil, let e = eintraege.first(where: { $0.id == v.id }) { erzeugeLesezeichen(e) }
+                neuIndiziere(v.id)   // Text und Bild folgen der Datei, auf die die Karte jetzt zeigt
+            }
+        }
+        return true
+    }
+
+    /// Eingang vom System-Dienst „An Fundus senden“ (Fortsetzung: `legeAbSobaldMoeglich`).
+    func empfangeVonDienst(_ pb: NSPasteboard) { legeAbSobaldMoeglich(pb.fundusKopie()) }
+
+    /// Legt die Sendung in die Mitte der sichtbaren Leinwand – sobald das geht: Beim Kaltstart fehlt die Bibliothek noch (oder die
+    /// Sperr-Frage ist offen), in der Präsentation ändert nichts die Leinwand. `kopie` gehört danach dieser Funktion.
+    func legeAbSobaldMoeglich(_ kopie: NSPasteboard) {
+        Task {
+            var runden = 0   // halbe Sekunden, höchstens eine Stunde; auf die Leinwandmaße nur die ersten Sekunden warten
+            while runden < 7200, !(bereit && praesentation == nil && geladenesBoard == aktivBoard && (leinwandGroesse.width > 0 || runden > 10)) {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                runden += 1
+            }
+            defer { kopie.releaseGlobally() }
+            guard bereit, praesentation == nil else {
+                if !bereit { fehler = "Das an FUNDUS Gesendete wurde verworfen: Es war keine Bibliothek geöffnet." }
+                return
+            }
+            verlasseKanban()   // die Sendung landet auf der Leinwand – dann soll man sie auch sehen
+            let mitte = CGPoint(x: (leinwandGroesse.width / 2 - schwenk.width) / zoom,
+                                y: (leinwandGroesse.height / 2 - schwenk.height) / zoom)
+            if verarbeitePasteboard(kopie, an: mitte) { exportMeldung = "An FUNDUS gesendet." }
+        }
     }
 
     // MARK: Erfassen (Zwischenablage / Drop)
@@ -942,6 +1074,55 @@ final class AppModell: ObservableObject {
             ? CGPoint(x: leinwandGroesse.width / 2, y: leinwandGroesse.height / 2)
             : mausPunkt
         return CGPoint(x: (p.x - schwenk.width) / zoom, y: (p.y - schwenk.height) / zoom)
+    }
+
+    /// „Dateien hinzufügen …“ (Menü Ablage ⌘O, Dock, leere Leinwand) – für alle, die nicht aus dem Finder ziehen.
+    func waehleDateien() {
+        guard bereit, praesentation == nil, aktivesKanban == nil else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Hinzufügen"
+        panel.message = "Dateien und Ordner auswählen. FUNDUS merkt sich nur, wo sie liegen – die Originale bleiben, wo sie sind."
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        importiereMittig(panel.urls)
+    }
+
+    /// Das Raster mittig in den sichtbaren Ausschnitt legen.
+    func importiereMittig(_ urls: [URL]) {
+        let spalten = Self.ablageSpalten(urls.count), zeilen = (urls.count + spalten - 1) / spalten
+        let mitte = CGPoint(x: (leinwandGroesse.width / 2 - schwenk.width) / zoom, y: (leinwandGroesse.height / 2 - schwenk.height) / zoom)
+        let ab = CGPoint(x: mitte.x - Double(spalten) * Self.ablageZelle.width / 2 + 10,
+                         y: mitte.y - Double(zeilen) * Self.ablageZelle.height / 2 + 10)
+        // Markiert: Hier hat niemand den Platz gewählt – so sieht man, was neu ist, und zieht es in einem Zug an seine Stelle.
+        importiere(urls, an: ablagePunkte(urls.count, ab: ab), markieren: true)
+    }
+
+    private static let ablageZelle = CGSize(width: 212, height: 232)   // Karte 190 × 210 plus Abstand
+    private static func ablageSpalten(_ n: Int) -> Int { max(1, Int(Double(n).squareRoot().rounded(.up))) }
+
+    /// Wohin mehrere neu abgelegte Dinge kommen: ab `ziel` im Raster (ein schräger Stapel zeigte nur das oberste). Träfe auch nur
+    /// eine Zelle eine offene Mappe, bleibt es beim engen Stapel – sonst verschluckte die Mappe einen Teil der Dateien.
+    func ablagePunkte(_ n: Int, ab ziel: CGPoint) -> [CGPoint] {
+        let spalten = Self.ablageSpalten(n)
+        let raster = (0..<n).map { CGPoint(x: ziel.x + Double($0 % spalten) * Self.ablageZelle.width,
+                                           y: ziel.y + Double($0 / spalten) * Self.ablageZelle.height) }
+        // Über die Mappe entscheidet die Mitte der Karte (190 × 210), wie in `importiere`.
+        guard raster.contains(where: { ordnerUnter(CGPoint(x: $0.x + 95, y: $0.y + 105)) != nil }) else { return raster }
+        return (0..<n).map { CGPoint(x: ziel.x + Double($0) * 26, y: ziel.y + Double($0) * 26) }
+    }
+
+    /// ⌘A: alles Sichtbare markieren. Bei aktivem Filter nur die Treffer – so lässt sich Gefundenes gemeinsam bearbeiten.
+    func markiereAlles() {
+        var alle = Set<Auswahl>()
+        for e in eintraege where !istVerborgen(e) && passt(e) { alle.insert(.karte(e.id)) }
+        // Die Textsuche kennt nur Karten: Zettel und Mappen zählen dann nicht als gefunden (⌫ träfe sie sonst mit).
+        if trefferIDs == nil {
+            for n in notizen where !istVerborgenN(n) && passtN(n) { alle.insert(.notiz(n.id)) }
+            for o in ordnerListe where passtO(o) { alle.insert(.ordner(o.id)) }
+        }
+        markierung = alle
+        auswahl = alle.count == 1 ? alle.first : nil
     }
 
     /// ⌘V: Inhalt der Zwischenablage als passendes Objekt ablegen.
@@ -958,10 +1139,7 @@ final class AppModell: ObservableObject {
         // 1) Datei(en) → Referenz(en)
         if let urls = pb.readObjects(forClasses: [NSURL.self],
                                      options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            let punkte = urls.enumerated().map { (i, _) in
-                CGPoint(x: ziel.x + Double(i) * 26, y: ziel.y + Double(i) * 26)
-            }
-            importiere(urls, an: punkte)
+            importiere(urls, an: ablagePunkte(urls.count, ab: ziel))
             return true
         }
         // 2) Bild / Screenshot → Datei in .erfasst/ + Karte
@@ -987,18 +1165,6 @@ final class AppModell: ObservableObject {
             return true
         }
         return false
-    }
-
-    /// Eingang vom System-Dienst „An Fundus senden" – in die Mitte der sichtbaren
-    /// Leinwand legen und darauf aufmerksam machen.
-    func empfangeVonDienst(_ pb: NSPasteboard) {
-        guard bereit, praesentation == nil else { return }   // während der Präsentation ändert nichts die Leinwand
-        verlasseKanban()   // die Sendung landet auf der Leinwand – dann soll man sie auch sehen
-        let mitte = CGPoint(x: (leinwandGroesse.width / 2 - schwenk.width) / zoom,
-                            y: (leinwandGroesse.height / 2 - schwenk.height) / zoom)
-        if verarbeitePasteboard(pb, an: mitte) {
-            exportMeldung = "An FUNDUS gesendet."
-        }
     }
 
     /// Ein Bild (z. B. Screenshot) als PNG in .erfasst/ sichern und als Karte anlegen.
@@ -1187,11 +1353,7 @@ final class AppModell: ObservableObject {
         guard let ablage, let o = ordnerListe.first(where: { $0.id == id }) else { return }
         let mitglieder = eintraege.filter { $0.ordnerID == id }
         let notizMitglieder = notizen.filter { $0.ordnerID == id }
-        Task {
-            await ablage.setzeOrdnerRahmen(id, x: o.x, y: o.y, breite: o.breite, hoehe: o.hoehe)
-            for m in mitglieder { await ablage.setzePosition(m.id, x: m.x, y: m.y) }
-            for n in notizMitglieder { await ablage.setzeNotizRahmen(n.id, x: n.x, y: n.y, breite: n.breite, hoehe: n.hoehe) }
-        }
+        Task { await ablage.setzeLagen(karten: mitglieder, notizen: notizMitglieder, ordner: [o]) }
     }
 
     func skaliereOrdner(_ id: Int, breite: Double, hoehe: Double) {
@@ -1473,6 +1635,7 @@ final class AppModell: ObservableObject {
     func rueckgaengig() {
         if aktivesKanban != nil { return kanban.rueckgaengig() }
         guard kannWiderrufen else { return }
+        brichZugAb()
         suche: while let schritt = undoStack.popLast() {
             switch schritt {
             case .leinwand(let s):
@@ -1483,6 +1646,10 @@ final class AppModell: ObservableObject {
                 guard zieheKarte(karte, board: board, aus: nach.spalte, nach: von) else { continue }   // überholt: der Schritt davor
                 redoStack.append(schritt)
                 break suche
+            case .verknuepft(let vorher, let nachher):
+                guard setzeVerknuepfungen(vorher, statt: nachher) else { continue }
+                redoStack.append(schritt)
+                break suche
             }
         }
         aktualisiereUndoFlags()
@@ -1490,6 +1657,7 @@ final class AppModell: ObservableObject {
     func wiederherstellen() {
         if aktivesKanban != nil { return kanban.wiederholen() }
         guard kannWiderrufen else { return }
+        brichZugAb()
         suche: while let schritt = redoStack.popLast() {
             switch schritt {
             case .leinwand(let s):
@@ -1498,6 +1666,10 @@ final class AppModell: ObservableObject {
                 break suche
             case .kartenzug(let board, let karte, let von, let nach):
                 guard zieheKarte(karte, board: board, aus: von.spalte, nach: nach) else { continue }
+                undoStack.append(schritt)
+                break suche
+            case .verknuepft(let vorher, let nachher):
+                guard setzeVerknuepfungen(nachher, statt: vorher) else { continue }
                 undoStack.append(schritt)
                 break suche
             }
@@ -1595,14 +1767,51 @@ final class AppModell: ObservableObject {
         auswahl = treffer.count == 1 ? treffer.first : nil
     }
 
-    func verschiebeMarkierung(dx: Double, dy: Double) {
+    func verschiebeMarkierung(dx: Double, dy: Double) { verschiebe(markierung, dx: dx, dy: dy) }
+
+    // MARK: Ziehen mehrerer Objekte
+
+    /// Ein Schritt des Zugs; `d` ist der Weg seit Beginn in Leinwandpunkten.
+    func ziehe(um d: CGSize) {
+        if zugAuswahl.isEmpty {
+            merke()
+            zugAuswahl = markierung
+            var alle = markierung
+            let mappen = Set(markierung.compactMap { if case .ordner(let id) = $0 { id } else { nil as Int? } })
+            if !mappen.isEmpty {   // dieselbe Regel wie in `verschiebe`: der Inhalt zieht mit
+                for e in eintraege where e.ordnerID.map(mappen.contains) == true { alle.insert(.karte(e.id)) }
+                for n in notizen where n.ordnerID.map(mappen.contains) == true { alle.insert(.notiz(n.id)) }
+            }
+            zugBeteiligt = alle
+        }
+        zug.versatz = d
+    }
+
+    /// Loslassen: das Modell einmal verschieben und sichern. `false`, wenn gar nicht gezogen wurde.
+    @discardableResult
+    func beendeZug() -> Bool {
+        guard !zugAuswahl.isEmpty else { return false }
+        let auswahl = zugAuswahl, d = zug.versatz
+        brichZugAb()
+        verschiebe(auswahl, dx: d.width, dy: d.height)
+        sichere(auswahl)
+        return true
+    }
+
+    /// Verwerfen, wenn währenddessen der Inhalt wechselt (Widerrufen, andere Leinwand, Löschen).
+    func brichZugAb() {
+        guard !zugAuswahl.isEmpty else { return }
+        zugAuswahl = []; zugBeteiligt = []; zug.versatz = .zero
+    }
+
+    private func verschiebe(_ auswahl: Set<Auswahl>, dx: Double, dy: Double) {
         // Auf Kopien arbeiten und je Liste einmal zurückschreiben (je Karte ein Schreibzugriff ließe bei 300+ markierten Karten tausende Änderungsmeldungen laufen).
         var karten = eintraege, notizenNeu = notizen, ordnerNeu = ordnerListe
         let kartenIndex = Dictionary(karten.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         let notizIndex = Dictionary(notizenNeu.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         let ordnerIndex = Dictionary(ordnerNeu.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         var ordnerIDs: Set<Int> = []
-        for a in markierung {
+        for a in auswahl {
             switch a {
             case .karte(let id): if let i = kartenIndex[id] { karten[i].x += dx; karten[i].y += dy }
             case .notiz(let id): if let i = notizIndex[id] { notizenNeu[i].x += dx; notizenNeu[i].y += dy }
@@ -1611,29 +1820,43 @@ final class AppModell: ObservableObject {
             }
         }
         if !ordnerIDs.isEmpty {   // der Inhalt einer verschobenen Mappe zieht mit, sofern er nicht selbst markiert ist (sonst bewegte er sich doppelt)
-            for j in karten.indices where karten[j].ordnerID.map(ordnerIDs.contains) == true && !markierung.contains(.karte(karten[j].id)) {
+            for j in karten.indices where karten[j].ordnerID.map(ordnerIDs.contains) == true && !auswahl.contains(.karte(karten[j].id)) {
                 karten[j].x += dx; karten[j].y += dy
             }
-            for j in notizenNeu.indices where notizenNeu[j].ordnerID.map(ordnerIDs.contains) == true && !markierung.contains(.notiz(notizenNeu[j].id)) {
+            for j in notizenNeu.indices where notizenNeu[j].ordnerID.map(ordnerIDs.contains) == true && !auswahl.contains(.notiz(notizenNeu[j].id)) {
                 notizenNeu[j].x += dx; notizenNeu[j].y += dy
             }
         }
         eintraege = karten; notizen = notizenNeu; ordnerListe = ordnerNeu
     }
 
-    func sichereMarkierung() {
-        for a in markierung {
-            switch a {
-            case .karte(let id): sichereKarte(id)
-            case .notiz(let id): sichereNotizRahmen(id)
-            case .ordner(let id): sichereOrdner(id)
-            }
+    /// Nach dem Ziehen einer Markierung: wie `sichereKarte`, `sichereNotizRahmen` und `sichereOrdner`, aber in einem Rutsch.
+    func sichereMarkierung() { sichere(markierung) }
+
+    private func sichere(_ auswahl: Set<Auswahl>) {
+        zielOrdner = nil
+        guard let ablage else { return }
+        var karten = eintraege, zettel = notizen
+        var mappen = Set<Int>()
+        for a in auswahl { if case .ordner(let id) = a { mappen.insert(id) } }
+        for i in karten.indices where auswahl.contains(.karte(karten[i].id)) {
+            karten[i].ordnerID = ordnerUnter(CGPoint(x: karten[i].x + karten[i].breite / 2, y: karten[i].y + karten[i].hoehe / 2))
         }
+        for i in zettel.indices where auswahl.contains(.notiz(zettel[i].id)) {
+            zettel[i].ordnerID = ordnerUnter(CGPoint(x: zettel[i].x + zettel[i].breite / 2, y: zettel[i].y + zettel[i].hoehe / 2))
+        }
+        if karten != eintraege { eintraege = karten }
+        if zettel != notizen { notizen = zettel }
+        let k = karten.filter { auswahl.contains(.karte($0.id)) || $0.ordnerID.map(mappen.contains) == true }
+        let n = zettel.filter { auswahl.contains(.notiz($0.id)) || $0.ordnerID.map(mappen.contains) == true }
+        let o = ordnerListe.filter { mappen.contains($0.id) }
+        Task { await ablage.setzeLagen(karten: k, notizen: n, ordner: o) }
     }
 
     /// Löscht alles Markierte auf einmal: je Liste einmal filtern und zuweisen (je Objekt einzeln wäre bei Tausenden quadratisch langsam),
     /// in der Datenbank eine einzige Transaktion. Die unmarkierten Mitglieder gelöschter Mappen bleiben (ohne Mappe), Verbindungen gehen mit.
     func entferneMarkierung() {
+        brichZugAb()
         var karten = Set<Int>(), zettel = Set<Int>(), mappen = Set<Int>()
         for a in markierung {
             switch a {
@@ -1654,10 +1877,11 @@ final class AppModell: ObservableObject {
             }
             eintraege = restKarten; notizen = restZettel
             ordnerListe.removeAll { mappen.contains($0.id) }
-            if let vo = vorschauOrdner, !vorschauen.isEmpty {   // die Dateien abseits des Haupt-Threads: bei Tausenden Karten wären es Tausende Zugriffe
-                Task.detached(priority: .utility) { for v in vorschauen { try? FileManager.default.removeItem(at: vo.appendingPathComponent(v)) } }
+            let vo = vorschauOrdner
+            Task {
+                if await !ablage.entferneMarkierte(karten: karten, zettel: zettel, mappen: mappen) { exportMeldung = "Die Auswahl ließ sich nicht aus der Bibliothek löschen." }
+                else { await Self.raeumeVorschauenAuf(vorschauen, in: vo, ablage: ablage) }
             }
-            Task { if await !ablage.entferneMarkierte(karten: karten, zettel: zettel, mappen: mappen) { exportMeldung = "Die Auswahl ließ sich nicht aus der Bibliothek löschen." } }
         }
         markierung = []
         auswahl = nil
@@ -1900,8 +2124,11 @@ final class AppModell: ObservableObject {
     }
 
     /// Gebogene Verbindung zwischen zwei Objekten (Regeln: `LinienGeometrie.zwischen`).
-    func linienGeometrie(_ v: Verbindung) -> LinienGeometrie? {
-        guard let ra = rechteck(v.von), let rb = rechteck(v.nach) else { return nil }
+    /// `versatz`: während eines Zugs liegen die beteiligten Enden daneben, ohne dass das Modell sich geändert hätte.
+    func linienGeometrie(_ v: Verbindung, versatz: CGSize = .zero) -> LinienGeometrie? {
+        guard var ra = rechteck(v.von), var rb = rechteck(v.nach) else { return nil }
+        if zugBeteiligt.contains(v.von) { ra = ra.offsetBy(dx: versatz.width, dy: versatz.height) }
+        if zugBeteiligt.contains(v.nach) { rb = rb.offsetBy(dx: versatz.width, dy: versatz.height) }
         return .zwischen(ra, rb)
     }
 
@@ -1930,10 +2157,20 @@ final class AppModell: ObservableObject {
         entferneVerbindungenFuer(.karte(e.id))
         eintraege.removeAll { $0.id == e.id }
         if auswahl == .karte(e.id) { auswahl = nil }
-        if let vo = vorschauOrdner, let v = e.vorschau {
-            try? FileManager.default.removeItem(at: vo.appendingPathComponent(v))
+        let vo = vorschauOrdner
+        Task {
+            if await !ablage.entferne(e.id) { exportMeldung = "Die Karte ließ sich nicht aus der Bibliothek löschen." }
+            else { await Self.raeumeVorschauenAuf([e.vorschau].compactMap { $0 }, in: vo, ablage: ablage) }
         }
-        Task { if await !ablage.entferne(e.id) { exportMeldung = "Die Karte ließ sich nicht aus der Bibliothek löschen." } }
+    }
+
+    /// Löscht von `namen` nur die Vorschaudateien, die keine Karte mehr braucht – abseits des Haupt-Threads (bei Tausenden Karten
+    /// wären es Tausende Zugriffe).
+    private static func raeumeVorschauenAuf(_ namen: [String], in ordner: URL?, ablage: Ablage) async {
+        guard let ordner else { return }
+        let weg = await ablage.ungenutzteVorschauen(namen)
+        guard !weg.isEmpty else { return }
+        Task.detached(priority: .utility) { for v in weg { try? FileManager.default.removeItem(at: ordner.appendingPathComponent(v)) } }
     }
 
     /// Backspace-Weg: erst Rückfrage (View setzt loeschKandidat), dann hier löschen.
@@ -1998,17 +2235,18 @@ final class AppModell: ObservableObject {
         let ziel = vo.appendingPathComponent(name)
         Task.detached(priority: .utility) {
             let ok = await self.indexDrossel.mit { InDesignRender.rendere(indd: e.url, nach: ziel) }
-            if ok {
-                await self.setzeVorschauPersistent(id, name)
-                if let a = alt { try? FileManager.default.removeItem(at: vo.appendingPathComponent(a)) }
-            }
+            if ok { await self.setzeVorschauPersistent(id, name, statt: alt, in: vo) }
         }
     }
 
-    private func setzeVorschauPersistent(_ id: Int, _ name: String) {
+    private func setzeVorschauPersistent(_ id: Int, _ name: String, statt alt: String?, in ordner: URL) {
         VorschauCache.shared.verwerfe(name: name)
         if let i = eintraege.firstIndex(where: { $0.id == id }) { eintraege[i].vorschau = name }
-        Task { await ablage?.setzeVorschau(id, name) }
+        guard let ablage else { return }
+        Task {
+            await ablage.setzeVorschau(id, name)
+            await Self.raeumeVorschauenAuf([alt].compactMap { $0 }, in: ordner, ablage: ablage)
+        }
     }
 
     // MARK: Öffnen & Finder
@@ -2041,7 +2279,7 @@ final class AppModell: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([e.url])
     }
 
-    func oeffneMit(_ e: Eintrag) { if !e.istKanban { NSWorkspace.shared.activateFileViewerSelecting([e.url]) } }
+    func oeffneMit(_ e: Eintrag) { if !e.istKanban { DispatchQueue.main.async { OeffnenMit.zeige(e.url) } } }   // erst schließt das Kontextmenü
 
     private func markiereDefekt(_ id: Int) {
         if let idx = eintraege.firstIndex(where: { $0.id == id }) { eintraege[idx].zustand = "defekt" }
@@ -2175,12 +2413,17 @@ final class AppModell: ObservableObject {
 
             // Web-Links der Reihe nach prüfen.
             var tot: [Eintrag] = []
+            var ungeprueft = 0
             for l in links {
-                let ok = await WebErfassung.erreichbar(l.pfad)
-                if !ok { tot.append(l) }
+                switch await WebErfassung.erreichbar(l.pfad) {
+                case false?: tot.append(l)
+                case nil: ungeprueft += 1
+                default: break
+                }
             }
             guard token == linkToken else { return }
             bericht.toteLinks = tot
+            bericht.ungeprueft = ungeprueft
             bericht.linksGeprueft = true
             gesundheit = bericht
             gesundheitLaeuft = false
@@ -2235,23 +2478,25 @@ final class AppModell: ObservableObject {
         paletteText = ""
         paletteTreffer = []
         paletteBedeutung = []
+        paletteNotizen = []
         zeigePalette = true
     }
 
     private func paletteSucheAnstossen() {
-        guard let ablage else { paletteTreffer = []; paletteBedeutung = []; return }
+        guard let ablage else { paletteTreffer = []; paletteBedeutung = []; paletteNotizen = []; return }
         palToken += 1
         let token = palToken
         let text = paletteText
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { paletteTreffer = []; paletteBedeutung = []; return }
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { paletteTreffer = []; paletteBedeutung = []; paletteNotizen = []; return }
         let semantik = self.semantik
         Task {
             try? await Task.sleep(nanoseconds: 150_000_000)   // Debounce
             guard token == palToken else { return }
             let treffer = await ablage.globalSuche(text)
+            let notizen = await ablage.notizSuche(text)
             // „Ähnliche Bedeutung“: nur mit eingeschalteter Bedeutungssuche; beide Listen erscheinen zusammen (die Auswahl springt nicht).
             let aehnlich = await AppModell.bedeutungsTreffer(text, ablage: ablage, semantik: semantik, ausser: Set(treffer.map(\.id)))
-            if token == palToken { paletteTreffer = treffer; paletteBedeutung = aehnlich }
+            if token == palToken { paletteTreffer = treffer; paletteBedeutung = aehnlich; paletteNotizen = notizen }
         }
     }
 
@@ -2269,6 +2514,18 @@ final class AppModell: ObservableObject {
         } else {
             nachLadenZentriere = id
             wechsleBoard(board)
+        }
+    }
+
+    /// Zu einem Notizzettel oder Textfeld aus der Schnellsuche, auch auf einer anderen Leinwand.
+    func springeZu(_ n: NotizTreffer) {
+        zeigePalette = false
+        verlasseKanban()
+        if n.boardID == aktivBoard {
+            zentriereNotiz(n.id)
+        } else {
+            nachLadenNotiz = n.id
+            wechsleBoard(n.boardID)
         }
     }
 
@@ -2628,21 +2885,29 @@ final class AppModell: ObservableObject {
     func zentriere(_ id: Int) {
         guard let e = eintraege.first(where: { $0.id == id }) else { return }
         verlasseKanban()   // „zeigen“ (Gesundheits-Check, Reparatur) gilt der Leinwand
-        // In einem eingeklappten Ordner? → erst ausklappen.
-        if let oid = e.ordnerID, let oi = ordnerListe.firstIndex(where: { $0.id == oid }),
-           ordnerListe[oi].eingeklappt {
+        zentriere(CGRect(x: e.x, y: e.y, width: e.breite, height: e.hoehe), mappe: e.ordnerID)
+        einzelAuswahl(.karte(id))
+    }
+
+    func zentriereNotiz(_ id: Int) {
+        guard let n = notizen.first(where: { $0.id == id }) else { return }
+        verlasseKanban()
+        zentriere(CGRect(x: n.x, y: n.y, width: n.breite, height: n.hoehe), mappe: n.ordnerID)
+        einzelAuswahl(.notiz(id))
+    }
+
+    /// Schwenkt `rechteck` in die Bildschirmmitte (Zoom bleibt) und klappt die Mappe auf, in der das Objekt liegt.
+    private func zentriere(_ rechteck: CGRect, mappe: Int?) {
+        if let oid = mappe, let oi = ordnerListe.firstIndex(where: { $0.id == oid }), ordnerListe[oi].eingeklappt {
             ordnerListe[oi].eingeklappt = false
             Task { await ablage?.setzeOrdnerEingeklappt(oid, false) }
         }
-        let mitte = CGRect(x: e.x, y: e.y, width: e.breite, height: e.hoehe)
-        // Zoom beibehalten, nur schwenken: Objektmitte in die Bildschirmmitte.
         let size = leinwandGroesse
         if size.width > 20 {
-            schwenk = CGSize(width: size.width / 2 - mitte.midX * zoom,
-                             height: size.height / 2 - mitte.midY * zoom)
+            schwenk = CGSize(width: size.width / 2 - rechteck.midX * zoom,
+                             height: size.height / 2 - rechteck.midY * zoom)
             sichereKamera()
         }
-        einzelAuswahl(.karte(id))
     }
 
     // MARK: Kamera

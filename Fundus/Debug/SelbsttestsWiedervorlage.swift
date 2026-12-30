@@ -24,9 +24,9 @@ extension Selbsttests {
             var fehler: [String] = []
             @MainActor func gelistet() -> Bool { app.faelligeWiedervorlagen().contains { $0.id == id && $0.board == test } }
 
-            app.setzeWiedervorlage(id, in: DateComponents(day: 3))
+            app.setzeWiedervorlage([id], in: DateComponents(day: 3))
             if !gelistet() { fehler.append("in 3 Tagen fehlt in der Liste") }
-            app.setzeWiedervorlage(id, in: DateComponents(day: 30))
+            app.setzeWiedervorlage([id], in: DateComponents(day: 30))
             if gelistet() { fehler.append("in 30 Tagen steht schon in der Liste") }
             app.setzeWiedervorlage(id, "2020-01-01")
             await ruhe()

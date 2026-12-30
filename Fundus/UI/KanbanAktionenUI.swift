@@ -48,6 +48,13 @@ struct KanbanKartenAktionen: View {
 
     var body: some View {
         Button("Duplizieren") { kanban.aendere { $0.dupliziere(karte: karte.id) } }
+        if kanban.boards.contains(where: { $0.id != board.id && !$0.spalten.isEmpty }) {
+            Menu("Auf anderes Board") {
+                ForEach(kanban.boards.filter { $0.id != board.id && !$0.spalten.isEmpty }) { b in
+                    Button(b.name) { kanban.verschiebe(karte: karte.id, aufBoard: b.id) }
+                }
+            }
+        }
         Menu("Fällig") {
             Button("Heute") { faellig(KanbanFaellig.tag(in: 0)) }
             Button("Morgen") { faellig(KanbanFaellig.tag(in: 1)) }

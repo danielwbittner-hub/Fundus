@@ -33,8 +33,14 @@ struct InspektorLeiste: View {
                     }
                 }
                 Trenner(.vertical, laenge: 28)
-                InspektorGruppe(titel: "Symbol") {
-                    SymbolSteuer(symbol: e.symbol, farbe: Design.linkFarbe(hex: e.farbhex)) { app.setzeKarteSymbol(id, $0) }
+                // Kommentar und Symbol in einer Gruppe: eine eigene schöbe bei 900 pt Fensterbreite „Versionen“ aus dem Bild.
+                // Web-Links haben ihren Kommentar in „Link bearbeiten“, Kanban-Karten keinen.
+                let mitKommentar = !e.istWeblink && !e.istKanban
+                InspektorGruppe(titel: mitKommentar ? "Karte" : "Symbol") {
+                    HStack(spacing: Design.abstand.xs) {
+                        if mitKommentar { KommentarKnopf(id: id, kommentar: e.kommentar).id(id) }
+                        SymbolSteuer(symbol: e.symbol, farbe: Design.linkFarbe(hex: e.farbhex)) { app.setzeKarteSymbol(id, $0) }
+                    }
                 }
                 VersionenGruppe(sam: app.sam, id: id)
             }
@@ -180,12 +186,32 @@ struct OrdnenLeiste: View {
     @EnvironmentObject var app: AppModell
 
     private var anzahl: Int { app.markierung.count }
+    private var karten: [Int] { app.markierung.compactMap { if case .karte(let id) = $0 { return id }; return nil } }
+    @State private var schlagwort = ""
 
     var body: some View {
         InspektorRahmen {
             InspektorGruppe(titel: "Auswahl") {
                 Chip.zaehler(anzahl, stil: .akzent).padding(.horizontal, 2)
                 knopf("rectangle.3.group", "In Mappe fassen") { app.markierungInMappe() }
+            }
+            if !karten.isEmpty {
+                Trenner(.vertical, laenge: 28)
+                InspektorGruppe(titel: "Karten") {
+                    TextField("+ Schlagwort", text: $schlagwort)
+                        .textFieldStyle(.plain).font(Design.schrift.text)
+                        .onSubmit {
+                            app.fuegeTags(Eintrag.zerlegeTags(schlagwort), an: karten)
+                            schlagwort = ""
+                        }
+                        .padding(.horizontal, Design.abstand.m).frame(width: 118, height: 28)
+                        .background(Kapsel().fill(Design.hoverFlaeche))
+                        .help("Schlagwort an alle markierten Karten hängen (↩)")
+                        .accessibilityLabel("Schlagwort an alle markierten Karten")
+                    MenueKnopf(symbol: "bell", titel: "Wiedervorlage für alle markierten Karten") {
+                        WiedervorlageWahl(app: app, ids: karten, mitDatum: app.eintraege.contains { karten.contains($0.id) && $0.wiedervorlage != nil })
+                    }
+                }
             }
             Trenner(.vertical, laenge: 28)
             InspektorGruppe(titel: "Ausrichten") {
@@ -240,7 +266,7 @@ struct TagWerkstatt: View {
             TextField("+ Schlagwort", text: $entwurf)
                 .textFieldStyle(.plain).font(Design.schrift.text)
                 .focused($fokus).onSubmit(hinzufuegen)
-                .padding(.horizontal, Design.abstand.m).frame(width: 118, height: 28)
+                .padding(.horizontal, Design.abstand.m).frame(width: 106, height: 28)
                 .background(Kapsel().fill(Design.hoverFlaeche))
                 .accessibilityLabel("Schlagwort hinzufügen")
         }
@@ -283,6 +309,69 @@ struct TagWerkstatt: View {
         if !neu.isEmpty { app.gebuendelt { for t in neu { app.fuegeTag(id, t) } } }   // „a b c“ ist ein Schritt, nicht drei
         entwurf = ""
         fokus = true
+    }
+}
+
+/// Eigener Kommentar einer Karte: steht unter ihrem Namen und wird bei der Suche gefunden. In der Leiste nur ein Knopf – ein festes
+/// Feld schob „Versionen“ aus dem Bild; das Schreibfeld hat dafür mehrere Zeilen. `.id(id)` am Aufrufer: je Karte ein eigener Knopf.
+struct KommentarKnopf: View {
+    @EnvironmentObject var app: AppModell
+    let id: Int
+    let kommentar: String
+    @State private var offen = false
+
+    var body: some View {
+        IconKnopf(symbol: kommentar.isEmpty ? "text.bubble" : "text.bubble.fill",
+                  titel: kommentar.isEmpty ? "Kommentar schreiben" : kommentar) { offen.toggle() }
+            .accessibilityLabel("Kommentar der Karte")
+            .popover(isPresented: $offen, arrowEdge: .bottom) {
+                KommentarEditor(id: id, kommentar: kommentar) { offen = false }.environmentObject(app)
+            }
+            // macOS setzt die Tastatur nach dem Schließen ins Schlagwort-Feld, ⌘Z liefe dort ins Leere. Nur dann geben wir sie frei –
+            // wer in die Suche, einen Zettel oder selbst in das Feld geklickt hat, behält sie.
+            .onChange(of: offen) { _, auf in
+                guard !auf else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    guard let f = app.fensterBezug.fenster,
+                          let feld = (f.firstResponder as? NSTextView)?.delegate as? NSTextField,
+                          (feld.placeholderString ?? feld.placeholderAttributedString?.string) == "+ Schlagwort",
+                          !feld.bounds.contains(feld.convert(f.mouseLocationOutsideOfEventStream, from: nil))
+                    else { return }
+                    f.makeFirstResponder(nil)
+                }
+            }
+    }
+}
+
+/// Gesichert bei ↩ und beim Schließen – nur selbst Getipptes, sonst schriebe ein veraltetes Feld über einen neueren Kommentar.
+private struct KommentarEditor: View {
+    @EnvironmentObject var app: AppModell
+    let id: Int
+    let kommentar: String
+    let fertig: () -> Void
+    @State private var entwurf = ""
+    @State private var geaendert = false
+    @FocusState private var fokus: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Design.abstand.s) {
+            TextField("Kommentar …", text: Binding(get: { entwurf }, set: { entwurf = $0; geaendert = true }), axis: .vertical)
+                .lineLimit(3...8).textFieldStyle(.roundedBorder).font(Design.schrift.text)
+                .focused($fokus)
+                .onSubmit { sichere(); fertig() }
+                .accessibilityLabel("Kommentar der Karte")
+            Text("Steht unter dem Namen der Karte und wird bei der Suche gefunden. ↩ sichert, ⌥↩ neue Zeile.")
+                .font(Design.schrift.klein).foregroundStyle(Design.text.sekundaer).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Design.abstand.m).frame(width: 300)
+        .onAppear { entwurf = kommentar; fokus = true }
+        .onDisappear(perform: sichere)
+    }
+
+    private func sichere() {
+        guard geaendert else { return }
+        geaendert = false
+        app.setzeKartenKommentar(id, entwurf.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
 

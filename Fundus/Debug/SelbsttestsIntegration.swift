@@ -21,6 +21,8 @@ extension Selbsttests {
         gruppeLeinwandLink(); gruppeWiedervorlage(); gruppeSchnellablage()            // Links auf Leinwände: Fundus/Debug/SelbsttestsLeinwandLink.swift
         gruppeKanban()                  // Kanban-Boards: Fundus/Debug/SelbsttestsKanban.swift
         gruppeVerknuepfungen()          // Dateikarten wiederfinden: Fundus/Debug/SelbsttestsVerknuepfungen.swift
+        gruppeVorschauTeilen()          // Nach 1.5: Fundus/Debug/SelbsttestsBericht2.swift
+        gruppeOfficeText(); gruppeReparatur(); gruppeDienst(); gruppeNeueFunktionen(); gruppeKleines(); gruppeMarkierungZiehen()
     }
 }
 #endif
